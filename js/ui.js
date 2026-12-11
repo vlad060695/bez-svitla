@@ -9,6 +9,7 @@ import * as combat from './combat.js';
 import * as ai from './ai.js';
 import * as missions from './missions.js';
 import * as TX from './text.js';
+import * as events from './events.js';
 
 const SAVE_KEY = 'bez_svitla_save_v1';
 const PROG_KEY = 'bez_svitla_prog_v1';
@@ -63,6 +64,56 @@ export function toast(text, kind = 'info') {
   setTimeout(() => d.remove(), 3100);
 }
 
+// ---------- діалоги подій і репліки персонажів ----------
+const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// Модальний діалог: {speaker, portrait, title, text, options:[{label, cost?, costLabel?, onPick(game)}]}.
+// Пауза гри на час діалогу; після вибору попередній стан паузи відновлюється.
+export function showDialog(spec) {
+  const el = document.getElementById('dialog');
+  if (!el) return;
+  const g = S.game;
+  if (S.dlg) closeDialog();
+  const prev = g ? !!g.paused : false;
+  if (g) g.paused = true;
+  S.dlg = { prev, spec, game: g };
+  const opts = (spec.options && spec.options.length ? spec.options : [{ label: 'Гаразд' }]);
+  el.innerHTML = `<div class="dcard"><div class="dhead"><div class="dport">${esc(spec.portrait || '💬')}</div>
+    <div class="dwho"><div class="dname">${esc(spec.speaker || '')}</div><div class="dtitle">${esc(spec.title || '')}</div></div></div>
+    <div class="dtext">${esc(spec.text || '')}</div>
+    <div class="dopts">${opts.map((o, i) => {
+      const poor = o.cost && g && Object.entries(o.cost).some(([r, n]) => (g.stock[r] || 0) < n);
+      const cl = o.costLabel || (o.cost ? costHTML(o.cost, null).replace(/<[^>]+>/g, '') : '');
+      return `<button class="dopt${poor ? ' poor' : ''}" data-dlg="${i}"${poor ? ' disabled' : ''}><span>${esc(o.label)}</span>${cl ? `<small>${esc(cl)}</small>` : ''}</button>`;
+    }).join('')}</div></div>`;
+  el.classList.remove('hidden');
+  el.onclick = e => {
+    const b = e.target.closest('[data-dlg]');
+    if (!b || b.disabled) return;
+    const d = S.dlg; if (!d) return;
+    const o = opts[+b.dataset.dlg];
+    closeDialog();
+    try { o && o.onPick && o.onPick(d.game); } catch (err) { console.error(err); }
+  };
+}
+function closeDialog() {
+  const el = document.getElementById('dialog');
+  const d = S.dlg; S.dlg = null;
+  if (el) { el.classList.add('hidden'); el.innerHTML = ''; el.onclick = null; }
+  if (d && d.game && S.game === d.game) d.game.paused = d.prev;
+}
+// Неблокуюча репліка-«бульбашка»: {speaker, portrait, text}
+export function showQuote(q) {
+  const box = document.getElementById('quotes');
+  if (!box) return;
+  const d = document.createElement('div');
+  d.className = 'quote';
+  d.innerHTML = `<span class="qp">${esc(q.portrait || '💬')}</span><span class="qt"><b>${esc(q.speaker || '')}</b> ${esc(q.text || '')}</span>`;
+  box.appendChild(d);
+  while (box.children.length > 2) box.firstChild.remove();
+  setTimeout(() => d.classList.add('out'), 6500);
+  setTimeout(() => d.remove(), 7200);
+}
+
 // ---------- ініціалізація ----------
 export function init(api) {
   S.api = api;
@@ -97,7 +148,9 @@ export function init(api) {
     </div>
   </div>
   <div id="toasts"></div>
-  <div id="overlay" class="hidden"></div>`;
+  <div id="quotes"></div>
+  <div id="overlay" class="hidden"></div>
+  <div id="dialog" class="hidden"></div>`;
   els = { hud: $('#hud'), res: $('#res'), chipPop: $('#chip-pop'), chipPeas: $('#chip-peas'), chipWave: $('#chip-wave'),
     tracker: $('#tracker'), feed: $('#feed'), mood: $('#mood-pop'), side: $('#side'), modebar: $('#modebar'),
     tabs: $('#tabs'), tools: $('#tools'), blist: $('#blist'), toasts: $('#toasts'), overlay: $('#overlay'),
@@ -126,6 +179,7 @@ export function init(api) {
   window.addEventListener('keydown', onKey);
   // тап по карті закриває випливаюче вікно настрою
   $('#view').addEventListener('pointerdown', () => els.mood.classList.add('hidden'));
+  events.setDialogHandler(showDialog, showQuote);
   setAppleIcon();
   showMenu();
 }
@@ -227,6 +281,7 @@ function showEnd(result) {
 
 // ---------- життєвий цикл ----------
 export function onGameStart(game) {
+  if (S.dlg) closeDialog();
   S.game = game; S.wasOver = false; S.selB = null; S.demolish = false; S.preview = null; S.endShown = false; S.pausedBy = false;
   S.tab = 'hutir'; S.htmlCache = {};
   game.ui = game.ui || { mode: 'none', buildType: null };
@@ -239,6 +294,7 @@ export function onGameStart(game) {
   game.log(TX.pick(TX.FLAVOR), 'info');
 }
 export function onQuit() {
+  if (S.dlg) closeDialog();
   S.game = null; S.selB = null; els.hud.classList.add('hidden'); S.htmlCache = {};
   if (S.wasOver) { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} S.wasOver = false; }
   showMenu();
@@ -287,6 +343,7 @@ function onClick(e) {
 
 function onKey(e) {
   const g = S.game; if (!g) return;
+  if (S.dlg) { if (e.key === ' ' || '123'.includes(e.key) || e.key === 'Escape') e.preventDefault(); return; }
   if (e.key === 'Escape') { cancelMode(); closeInfo(); els.mood.classList.add('hidden'); }
   else if (e.key === ' ' && !S.overlay) { g.paused = !g.paused; e.preventDefault(); }
   else if (!S.overlay && '123'.includes(e.key) && e.key) { g.paused = false; g.speed = +e.key; }

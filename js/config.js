@@ -60,13 +60,13 @@ export const BUILDINGS = {
 
   // --- Їжа ---
   wheatfarm: { name: 'Пшеничне поле', w: 3, h: 3, cost: { wood: 15 }, hp: 120, workers: 1, category: 'food',
-               produces: { res: 'wheat', n: 6, every: 20 }, fertileBonus: true,
+               produces: { res: 'wheat', n: 8, every: 20 }, fertileBonus: true,
                desc: 'Зерно для млина і самогонної.' },
   potatofarm:{ name: 'Картопляне поле', w: 3, h: 3, cost: { wood: 10 }, hp: 120, workers: 1, category: 'food',
-               produces: { res: 'potato', n: 6, every: 18 }, fertileBonus: true,
+               produces: { res: 'potato', n: 8, every: 16 }, fertileBonus: true,
                desc: 'Друга валюта України після гречки. Не оподатковується (поки що).' },
   pigfarm:   { name: 'Свиноферма', w: 3, h: 3, cost: { wood: 20 }, hp: 150, workers: 1, category: 'food',
-               produces: { res: 'salo', n: 4, every: 25 },
+               produces: { res: 'salo', n: 5, every: 22 },
                desc: 'Сало — стратегічний резерв нації. Охороняє кум.' },
   mill:      { name: 'Млин', w: 2, h: 2, cost: { wood: 20 }, hp: 200, workers: 1, category: 'food',
                produces: { res: 'flour', n: 3, every: 12, from: { wheat: 3 } },

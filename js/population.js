@@ -5,7 +5,7 @@ import * as unitcore from './unitcore.js';
 import * as economy from './economy.js';
 
 const FOODS = Object.keys(RESOURCES).filter(r => RESOURCES[r].food);
-const KEEP_HOUSING = 8;
+const KEEP_HOUSING = 12;
 const EAT_EVERY = 30;       // сек
 const rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -119,7 +119,7 @@ function removeOne(game) {
 function eat(game) {
   const p = game.pop;
   const people = p.peasants + p.soldiers;
-  const need = Math.ceil(people * 0.25 * rationDef(p.ration).eat);
+  const need = Math.ceil(people * 0.2 * rationDef(p.ration).eat);
   if (need <= 0) { p.fed = p.ration > 0; return; }
   const total = foodTotal(game);
   if (total < need) {

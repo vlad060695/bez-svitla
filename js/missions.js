@@ -56,7 +56,7 @@ export const MISSIONS = [
   {
     id: 'z1', name: 'Житомир: Майдан Корольова', city: 'Житомир',
     intro: 'Житомир — космічна столиця України: звідси родом Сергій Корольов, а в місті є музей його імені. Ракети в музеї, звісно, на місці. Тільки ракета без електроніки — це просто дуже дорога труба.\n\nТи стоїш посеред Майдану Корольова: бруківка, пам\'ятник і панельки, що пам\'ятають кращі часи. Селяни кажуть, що «ми вже працюємо». Не працюють. Тому працюєш ти: нарубай дерева, збудуй хати, засій картоплю. Космос — потім.',
-    goalText: 'Назбирати 100 дерева, 80 хліба й картоплі разом та мати 20 селян.',
+    goalText: 'Назбирати 250 дерева, 80 хліба й картоплі разом та мати 20 селян.',
     newGame: { seed: 101, stock: { wood: 120, bread: 25, potato: 15, hrechka: 200 }, peasants: 9,
                map: { forest: 0.55, rock: 0.35, water: 0.2, waste: 0.15, fertile: 0.35, ruins: 0.5,
                       plaza: { r: 6, monument: 'Пам’ятник Корольову' } } },
@@ -70,11 +70,11 @@ export const MISSIONS = [
       { at: 200, text: 'Настрій вище 50 — і до Ватри самі прийдуть нові люди. Без реклами.' },
     ],
     check(g) {
-      return stock(g, 'wood') >= 100 && stock(g, 'bread') + stock(g, 'potato') >= 80 && g.pop.peasants >= 20 ? 'win' : null;
+      return stock(g, 'wood') >= 250 && stock(g, 'bread') + stock(g, 'potato') >= 80 && g.pop.peasants >= 20 ? 'win' : null;
     },
     progress(g) {
       return [
-        { label: '🪵 Дерево', cur: stock(g, 'wood'), max: 100 },
+        { label: '🪵 Дерево', cur: stock(g, 'wood'), max: 250 },
         { label: '🍞🥔 Хліб і картопля', cur: stock(g, 'bread') + stock(g, 'potato'), max: 80 },
         { label: '🧑‍🌾 Селяни', cur: g.pop.peasants, max: 20 },
       ];
