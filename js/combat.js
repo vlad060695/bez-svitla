@@ -43,7 +43,7 @@ export function damageUnit(game, u, dmg, attacker) {
 
 function killUnit(game, u, attacker) {
   u.hp = 0;
-  fx(game, { kind: 'death', x: u.x, y: u.y, dur: 1 });
+  fx(game, { kind: 'death', x: u.x, y: u.y, dur: 1, _ty: u.type, _dir: u.dir || 1 });
   const dd = u.data;
   if (u.owner === 'enemy') {
     if (dd.wave && game.ai && game.ai.active) {

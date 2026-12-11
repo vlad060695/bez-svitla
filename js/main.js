@@ -8,6 +8,7 @@ import * as population from './population.js';
 import * as combat from './combat.js';
 import * as ai from './ai.js';
 import * as missions from './missions.js';
+import * as events from './events.js';
 import * as ui from './ui.js';
 import { getBuilding } from './world.js';
 
@@ -47,6 +48,7 @@ function initSystems(loaded = false) {
   combat.init(game, loaded);
   ai.init(game, loaded);
   missions.init(game, loaded);
+  events.init(game, loaded);
 }
 
 function simulate(dt) {
@@ -57,6 +59,7 @@ function simulate(dt) {
   combat.update(game, dt);
   ai.update(game, dt);
   missions.update(game, dt);
+  events.update(game, dt);
   // ефекти
   for (const f of game.fx) f.t = (f.t || 0) + dt;
   game.fx = game.fx.filter(f => f.t < (f.dur || 1));
