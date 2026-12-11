@@ -24,11 +24,11 @@ const api = {
     game = state.newGame({ missionId: id, ...(m?.newGame || {}) });
     initSystems();
     render.centerOn(game.map.w / 2, game.map.h / 2);
-    render.camera.zoom = 1;
+    render.camera.zoom = Math.min(window.innerWidth, window.innerHeight) < 600 ? 0.8 : 1;
     ui.onGameStart(game);
   },
-  loadSaved() {
-    const g = state.load();
+  loadSaved(slot) {
+    const g = state.load(slot);
     if (!g) return false;
     game = g;
     initSystems(true);
@@ -38,8 +38,8 @@ const api = {
     return true;
   },
   hasSave: () => state.hasSave(),
-  save: () => game && state.save(game),
-  quitToMenu() { if (game && !game.over) state.save(game); game = null; ui.onQuit(); },
+  save: (slot) => game && state.save(game, slot, missions.getMission(game.mission?.id)?.name || ''),
+  quitToMenu() { if (game && !game.over) api.save(); game = null; ui.onQuit(); },
 };
 
 function initSystems(loaded = false) {
@@ -79,7 +79,7 @@ function frame(now) {
     let n = 0;
     while (acc >= STEP && n++ < 20) { simulate(STEP); acc -= STEP; }
     autosaveT += real;
-    if (autosaveT > 30) { autosaveT = 0; state.save(game); }
+    if (autosaveT > 30) { autosaveT = 0; api.save(); }
   }
   if (game) render.draw(game);
   ui.update(game);
@@ -91,6 +91,7 @@ window.addEventListener('DOMContentLoaded', () => {
   render.init(canvas);
   input.init(canvas, () => game);
   ui.init(api);
+  state.persistStorage();
   // для налагодження в консолі
   window.__game = () => game;
   window.__api = api;
@@ -98,4 +99,4 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 
 // зберегти при згортанні (iPad)
-document.addEventListener('visibilitychange', () => { if (document.hidden && game) state.save(game); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && game && !game.over) api.save(); });

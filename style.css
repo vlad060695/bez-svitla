@@ -217,3 +217,75 @@ b { font-weight:700; }
 .st-skip { position:absolute; top:calc(10px + var(--sat)); right:calc(12px + var(--sar)); min-height:48px; padding:0 16px; border-radius:10px; border:2px solid var(--wood3); background:rgba(40,28,18,.88); color:var(--cream); font-size:15px; cursor:pointer; box-shadow:0 3px 0 var(--wood3); }
 .st-skip:active { transform:translateY(2px); box-shadow:0 1px 0 var(--wood3); }
 @media (max-height:600px) { .st-box { padding:6px 12px; } .st-title { font-size:11px; margin:2px 0; } .st-text { min-height:2.4em; } }
+
+/* ===== збереження ===== */
+.saves .who { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px; }
+.slots { display:flex; flex-direction:column; gap:6px; margin:10px 0; }
+.slot { display:grid; grid-template-columns:150px 1fr auto; gap:8px; align-items:center; background:rgba(0,0,0,.3); border:1px solid rgba(232,185,62,.2); border-radius:10px; padding:6px 10px; }
+.slot-n { font-weight:700; } .slot-i { display:flex; flex-direction:column; font-size:14px; } .slot-i small { opacity:.75; font-size:12px; } .slot-i .empty { opacity:.5; }
+.slot-b { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+.btn.sm { min-height:44px; padding:0 12px; font-size:14px; }
+.saves .row2 { margin-top:6px; }
+
+/* ===== перемикач швидкості (лише телефон) і кнопка «Будувати» ===== */
+.sp-cyc, #fabs, .ph-only { display:none !important; }
+
+/* ===== ТЕЛЕФОН ===== */
+html.phone #hud { --top:50px; }
+html.phone #topbar { flex-wrap:nowrap; gap:3px; padding:3px 4px; max-width:100%; overflow-x:auto; scrollbar-width:none; }
+html.phone #topbar::-webkit-scrollbar { display:none; }
+html.phone .chip { min-height:32px; padding:0 4px; gap:2px; font-size:12px; }
+html.phone .chip i { font-size:14px; } html.phone .chip b { font-size:9px; } html.phone .chip small { display:none; }
+html.phone .chip.r-wheat, html.phone .chip.r-hrechka, html.phone #chip-wave { display:none; }
+html.phone .chip.wide.ph-only { display:flex !important; }
+html.phone .ibtn, html.phone #btn-menu, html.phone .bagbtn { min-width:38px; min-height:38px; font-size:15px; padding:0 4px; }
+html.phone #speed .sp:not([data-v="0"]) { display:none; }
+html.phone .sp-cyc { display:inline-block !important; min-width:40px; font-family:var(--px); font-size:11px; }
+html.phone #tracker:not(:empty) { min-width:0; max-width:min(260px,70vw); padding:4px 8px; margin-top:4px; }
+html.phone #tracker .th { font-size:8px; }
+html.phone .gl { font-size:12px; }
+html.phone #feed { display:none; }
+html.phone .popover { left:calc(6px + var(--sal)); right:calc(6px + var(--sar)); width:auto; max-height:60vh; overflow:auto; }
+/* панель будівлі — нижній «повзунок» на всю ширину */
+html.phone .panel { left:calc(4px + var(--sal)); right:calc(4px + var(--sar)); top:auto; bottom:calc(4px + var(--sab)); width:auto; max-height:58%; border-radius:14px 14px 10px 10px; z-index:8;
+  box-shadow:inset 0 0 0 1px rgba(232,185,62,.3), 0 -6px 18px rgba(0,0,0,.55); }
+html.phone .panel::before { content:""; display:block; width:44px; height:5px; border-radius:3px; background:rgba(232,185,62,.45); margin:-4px auto 6px; }
+html.phone .hires { grid-template-columns:repeat(3,1fr); } html.phone .hire { min-height:72px; }
+/* нижня шухляда будівництва */
+html.phone #botcol { padding:0 calc(6px + var(--sar)) calc(6px + var(--sab)) calc(6px + var(--sal)); }
+html.phone #fabs { display:flex !important; justify-content:flex-start; pointer-events:none; }
+html.phone #fabs > * { pointer-events:auto; }
+.fab { min-height:54px; min-width:54px; border-radius:16px; border:2px solid #5a3a10; background:linear-gradient(#f0c84a,#c9962a); color:#2a1a08; font-size:22px; font-weight:800; cursor:pointer;
+  box-shadow:0 4px 0 #5a3a10, 0 4px 14px rgba(0,0,0,.5); display:flex; align-items:center; gap:6px; padding:0 14px; }
+.fab small { font-size:14px; } .fab:active { transform:translateY(3px); box-shadow:0 1px 0 #5a3a10; }
+html.phone #botcol.open .fab { background:linear-gradient(#5a4430,#40301f); color:var(--cream); border-color:var(--wood3); box-shadow:0 4px 0 var(--wood3); }
+html.phone #botcol.open #fab-build small::after { content:" ✕"; }
+html.phone #botcol:not(.open) #tabs, html.phone #botcol:not(.open) #blist { display:none; }
+html.phone #tabsrow { margin-top:6px; position:relative; }
+html.phone #botcol:not(.open) #tabsrow { position:absolute; right:calc(6px + var(--sar)); bottom:calc(6px + var(--sab)); margin:0; }
+html.phone #tools { gap:6px; }
+html.phone .tool { min-height:54px; min-width:54px; padding:0 10px; border-radius:16px; border-bottom:2px solid var(--wood3); box-shadow:0 4px 0 var(--wood3), 0 4px 14px rgba(0,0,0,.4); font-size:14px; }
+html.phone #botcol.open .tool { min-height:42px; border-radius:10px 10px 0 0; border-bottom:0; box-shadow:none; font-size:13px; }
+html.phone #tabs { overflow-x:auto; scrollbar-width:none; } html.phone #tabs::-webkit-scrollbar { display:none; }
+html.phone .tab { min-height:42px; padding:0 10px; font-size:13px; }
+html.phone #blist { min-height:0; padding:5px; gap:5px; }
+html.phone .bcard { width:78px; min-height:66px; font-size:11px; } html.phone .bcard .bn { font-size:11px; } html.phone .bcard .bi { width:30px; height:26px; font-size:19px; }
+html.phone #modebar { padding:3px 8px; gap:6px; max-width:calc(100% - 140px); margin:0 0 6px auto; } html.phone #modebar .mh { display:none; } html.phone #modebar .mi { font-size:13px; white-space:normal; }
+html.phone #toasts { top:calc(var(--top) + 40px); } html.phone .toast { font-size:13px; padding:6px 10px; }
+/* оверлеї на телефоні */
+html.phone #overlay { padding:calc(8px + var(--sat)) calc(8px + var(--sar)) calc(8px + var(--sab)) calc(8px + var(--sal)); }
+html.phone .card { padding:14px 14px 12px; border-radius:12px; } html.phone .card h2 { font-size:15px; }
+html.phone .story { font-size:15px; } html.phone .btn { font-size:16px; min-height:48px; padding:0 14px; } html.phone .btn.big { min-height:52px; font-size:17px; }
+html.phone .row2 .btn { font-size:14px; } html.phone .menubtns { gap:8px; } html.phone .sub { font-size:14px; } html.phone .hero-tag { font-size:11px; margin-bottom:8px; }
+html.phone .mgrid { grid-template-columns:1fr; } html.phone .mcard { min-height:58px; font-size:14px; } html.phone .mtxt b { font-size:14px; }
+html.phone .slot { grid-template-columns:1fr; gap:4px; } html.phone .slot-b { justify-content:flex-start; }
+html.phone .dcard { padding:10px 12px; } html.phone .dport { font-size:34px; min-width:48px; height:48px; } html.phone .dtext { font-size:14px; margin:6px 0; } html.phone .dopt { min-height:46px; font-size:14px; }
+/* телефон горизонтально — дуже мало висоти */
+@media (max-height:500px) {
+  html.phone .panel { max-height:72%; } html.phone .logo { font-size:24px; } html.phone .tape { margin:6px auto 2px; }
+  html.phone .menu { width:min(560px,100%); } html.phone .menu .tip { display:none; }
+  html.phone .bcard { min-height:58px; } html.phone .fab, html.phone .tool { min-height:46px; min-width:46px; }
+}
+html.phone #topbar { flex-wrap:wrap; overflow:visible; }
+html.phone .tool .tl { display:none; }
+html.phone #botcol.open #tools { display:none; }

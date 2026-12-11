@@ -1,3 +1,4 @@
+import * as SV from './state.js';
 import { DIFFS, getDifficulty, setDifficulty } from './config.js';
 // HUD, меню, панелі, наказі військові. Усе в DOM усередині #ui; тексти українською.
 import { BUILDINGS, BUILD_CATEGORIES, RESOURCES, STORAGE_OF, UNITS, TAX_LEVELS, RATIONS } from './config.js';
@@ -24,7 +25,7 @@ const fn = (mod, name) => (typeof mod[name] === 'function' ? mod[name] : null);
 const S = {
   api: null, game: null, tab: 'hutir', demolish: false, preview: null, lastPtr: 'mouse', paintLast: null,
   overlay: null, pausedBy: false, endShown: false, lastTick: 0, qty: 10, htmlCache: {}, hintShown: false,
-  trackerOpen: true, selB: null, paintWarn: 0, sd: null, sdP: null, stopBg: null,
+  trackerOpen: Math.min(window.innerWidth, window.innerHeight) >= 600, selB: null, paintWarn: 0, sd: null, sdP: null, stopBg: null,
 };
 let els = {};
 const bcardRefs = [];
@@ -138,6 +139,7 @@ export function init(api) {
         </div>
         <div id="speed">
           <button class="ibtn sp" data-act="speed" data-v="0">⏸</button>
+          <button class="ibtn sp-cyc" data-act="speedcyc" title="Швидкість">1×</button>
           <button class="ibtn sp" data-act="speed" data-v="1">1×</button>
           <button class="ibtn sp" data-act="speed" data-v="2">2×</button>
           <button class="ibtn sp" data-act="speed" data-v="3">3×</button>
@@ -151,6 +153,7 @@ export function init(api) {
     <div id="side" class="panel hidden"></div>
     <div id="botcol">
       <div id="modebar" class="hidden"></div>
+      <div id="fabs"><button id="fab-build" class="fab" data-act="drawer">🏗️<small>Будувати</small></button></div>
       <div id="tabsrow"><div id="tabs"></div><div id="tools"></div></div>
       <div id="blist"></div>
     </div>
@@ -165,19 +168,19 @@ export function init(api) {
     bag: $('#bag'), topbar: $('#topbar'), botcol: $('#botcol'), speed: $('#speed') };
 
   // ресурси: головні в рядку, решта — у шухляді 🎒
-  const mk = (r) => `<span class="chip" title="${RESOURCES[r].name}"><i>${RESOURCES[r].icon}</i><b data-v="${r}">0</b></span>`;
+  const mk = (r) => `<span class="chip r-${r}" title="${RESOURCES[r].name}"><i>${RESOURCES[r].icon}</i><b data-v="${r}">0</b></span>`;
   const rows = rs => rs.map(r => `<span class="chip wide" title="${RESOURCES[r].name}"><i>${RESOURCES[r].icon}</i><b data-v="${r}">0</b><small>${RESOURCES[r].name}</small></span>`).join('');
   els.res.innerHTML = ['wood', 'stone', 'wheat', 'hrechka'].map(mk).join('') +
     `<span class="chip" title="Їжа разом: хліб, картопля, сало"><i>🍞</i><b data-v="food">0</b></span>` +
     `<button class="ibtn bagbtn" data-act="bag" title="Решта запасів">🎒</button>`;
-  els.bag.innerHTML = `<div class="st-t">🎒 Запаси</div><div class="bagrows">${rows(['flour', 'bread', 'potato', 'salo', 'samohon'])}</div>
+  els.bag.innerHTML = `<div class="st-t">🎒 Запаси</div><div class="bagrows">${rows(['wheat', 'hrechka']).replace(/chip wide/g, 'chip wide ph-only') + rows(['flour', 'bread', 'potato', 'salo', 'samohon'])}</div>
     <div class="st-t">Зброя</div><div class="bagrows">${rows(['pitchfork', 'bow', 'sabre'])}</div>`;
   chipEls = [...root.querySelectorAll('#res [data-v], #bag [data-v]')].map(e => ({ e, r: e.dataset.v, v: -1 }));
 
   // вкладки будівництва
   els.tabs.innerHTML = BUILD_CATEGORIES.map(c => `<button class="tab" data-act="tab" data-id="${c.id}">${c.name}</button>`).join('');
-  els.tools.innerHTML = `<button class="tool" id="tool-army" data-act="army" title="Вибрати все військо">🛡️ Все військо <b></b></button>
-    <button class="tool" id="tool-demo" data-act="demolish" title="Знести будівлю">🔨 Знести</button>`;
+  els.tools.innerHTML = `<button class="tool" id="tool-army" data-act="army" title="Вибрати все військо">🛡️<span class="tl"> Все військо</span> <b></b></button>
+    <button class="tool" id="tool-demo" data-act="demolish" title="Знести будівлю">🔨<span class="tl"> Знести</span></button>`;
 
   // делегування кліків
   root.addEventListener('click', onClick);
@@ -189,10 +192,12 @@ export function init(api) {
   window.addEventListener('pointerdown', e => { S.lastPtr = e.pointerType || 'mouse'; }, true);
   window.addEventListener('keydown', onKey);
   // тап по карті закриває випливаюче вікно настрою
-  $('#view').addEventListener('pointerdown', () => { els.mood.classList.add('hidden'); els.bag.classList.add('hidden'); });
+  $('#view').addEventListener('pointerdown', () => { els.mood.classList.add('hidden'); els.bag.classList.add('hidden'); if (isPhone() && S.game && S.game.ui && S.game.ui.mode !== 'build') els.botcol.classList.remove('open'); });
   S.sdP = import('./storydata.js').then(m => { S.sd = m; return m; }).catch(() => null);
   events.setDialogHandler(showDialog, showQuote);
   setAppleIcon();
+  applyLayout();
+  window.addEventListener('resize', () => { const was = document.documentElement.classList.contains('phone'); applyLayout(); if (was !== isPhone() && S.overlay === 'menuwrap') showMenu(); });
   showMenu();
 }
 
@@ -224,6 +229,24 @@ function closeOverlay() {
   S.pausedBy = false;
 }
 
+// ---------- телефон / планшет ----------
+const LAYOUT_KEY = 'bez_svitla_layout';
+const LAYOUTS = { auto: 'Авто', phone: 'Телефон', tablet: 'Планшет' };
+function layoutPref() { try { const v = localStorage.getItem(LAYOUT_KEY); return LAYOUTS[v] ? v : 'auto'; } catch (e) { return 'auto'; } }
+function isPhone() {
+  const p = layoutPref();
+  if (p !== 'auto') return p === 'phone';
+  return Math.min(window.innerWidth, window.innerHeight) < 600;
+}
+function applyLayout() {
+  const ph = isPhone();
+  document.documentElement.classList.toggle('phone', ph);
+  document.documentElement.classList.toggle('tablet', !ph);
+  if (!ph && els.botcol) els.botcol.classList.remove('open');
+}
+function layoutLabel() { const p = layoutPref(); return p === 'auto' ? `Авто (${isPhone() ? 'телефон' : 'планшет'})` : LAYOUTS[p]; }
+
+function hasAnySave() { return SV.SLOTS.some(sl => SV.slotMeta(sl.id)); }
 function showMenu() {
   const hasSave = S.api.hasSave();
   els.hud.classList.add('hidden');
@@ -236,9 +259,11 @@ function showMenu() {
       <button class="btn big" data-act="campaign">🏰 ${TX.MENU_BUTTONS.campaign}</button>
       ${hasSave ? `<button class="btn big" data-act="continue">▶️ ${TX.MENU_BUTTONS.cont}</button>` : ''}
       <button class="btn big sec" data-act="free">🌾 ${TX.MENU_BUTTONS.free}</button>
+      ${hasAnySave() ? `<button class="btn sec" data-act="saves">📂 Збереження</button>` : ''}
       <div class="row2"><button class="btn sec" data-act="prologue">📜 Передісторія</button>
       <button class="btn sec" data-act="help">❓ ${TX.MENU_BUTTONS.help}</button></div>
-      <button class="btn sec" data-act="diff">⚖️ Складність: ${DIFFS[getDifficulty()].name}</button>
+      <div class="row2"><button class="btn sec" data-act="diff">⚖️ Складність: ${DIFFS[getDifficulty()].name}</button>
+      <button class="btn sec" data-act="layout">${isPhone() ? '📱' : '📟'} ${layoutLabel()}</button></div>
     </div>
     <div class="tip">💡 ${TX.pick(TX.TIPS)}</div>
   </div>`, 'menuwrap');
@@ -297,9 +322,72 @@ function showPause() {
   showOverlay(`<div class="card"><h2>Пауза</h2><p class="joke">${TX.pick(TX.FLAVOR)}</p>
     <div class="menubtns">
       <button class="btn big" data-act="resume">▶️ Продовжити</button>
+      <button class="btn big sec" data-act="saves">💾 Зберегти / завантажити</button>
       <button class="btn big sec" data-act="help">❓ Як грати</button>
-      <button class="btn big sec" data-act="quit">💾 Зберегти і вийти</button>
+      <button class="btn big sec" data-act="quit">🚪 Вийти в меню (автозбереження)</button>
     </div></div>`, 'dim');
+}
+
+function fmtAgo(ts) {
+  if (!ts) return '';
+  const m = Math.round((Date.now() - ts) / 60000);
+  if (m < 1) return 'щойно';
+  if (m < 60) return m + ' хв тому';
+  const h = Math.round(m / 60); if (h < 24) return h + ' год тому';
+  const d = new Date(ts); return d.toLocaleDateString('uk-UA') + ' ' + d.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
+}
+
+// Екран збережень: з гри можна і зберегти, і завантажити; з меню — лише завантажити.
+function showSaves() {
+  const inGame = !!(S.game && !S.game.over);
+  const name = SV.playerName();
+  const rows = SV.SLOTS.map(sl => {
+    const m = SV.slotMeta(sl.id);
+    const info = m ? `<b>${m.missionName || 'Гра'}</b><small>${m.t ? '⏱ ' + Math.floor(m.t / 60) + ' хв гри · ' : ''}${m.peasants != null ? '🧑‍🌾 ' + m.peasants + ' · ' : ''}${fmtAgo(m.at)}</small>` : '<i class="empty">порожньо</i>';
+    return `<div class="slot"><div class="slot-n">${sl.auto ? '🔄' : '💾'} ${sl.name}</div><div class="slot-i">${info}</div><div class="slot-b">
+      ${inGame && !sl.auto ? `<button class="btn sm" data-act="slot-save" data-id="${sl.id}">Зберегти${m ? ' поверх' : ''}</button>` : ''}
+      ${m ? `<button class="btn sm sec" data-act="slot-load" data-id="${sl.id}">Завантажити</button>` : ''}
+      ${m && !sl.auto ? `<button class="btn sm sec" data-act="slot-del" data-id="${sl.id}" title="Видалити">🗑</button>` : ''}
+    </div></div>`;
+  }).join('');
+  showOverlay(`<div class="card wide saves"><h2>💾 Збереження</h2>
+    <div class="who">👩‍✈️ Гравчиня: <b>${name || 'Ксена Воїн'}</b> <button class="btn sm sec" data-act="set-name">✏️ Змінити</button></div>
+    <p class="sm">Збереження живуть на цьому пристрої (у цьому браузері). Гра сама зберігається кожні 30 секунд і при згортанні.</p>
+    <div class="slots">${rows}</div>
+    <div class="row2"><button class="btn sec" data-act="export">📤 Перенести на інший пристрій</button>
+      <button class="btn sec" data-act="import">📥 Відкрити файл збереження</button></div>
+    <div class="btns"><button class="btn big" data-act="${inGame ? 'pause' : 'menu'}">← Назад</button></div></div>`, 'dim');
+}
+
+async function exportSaves() {
+  const data = SV.exportAll();
+  const fname = 'bez-svitla-' + (SV.playerName() || 'save').replace(/[^\p{L}\d]+/gu, '_') + '-' + new Date().toISOString().slice(0, 10) + '.json';
+  const blob = new Blob([data], { type: 'application/json' });
+  try {
+    const file = new File([blob], fname, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Без світла — збереження' }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  toast('Файл збереження завантажено. Відкрий його на іншому пристрої через «📥 Відкрити файл».');
+}
+function importSaves() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+  inp.onchange = () => {
+    const f = inp.files && inp.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      try { const n = SV.importAll(String(r.result)); toast('Перенесено! Записів: ' + n + '. Тендер чесний, без відкатів.'); showSaves(); }
+      catch (e) { toast((e && e.message) || 'Файл не підходить', 'warn'); }
+    };
+    r.readAsText(f);
+  };
+  inp.click();
+}
+function askName() {
+  const cur = SV.playerName();
+  const n = prompt('Як звати Главнокомандуючу?', cur || 'Ксена');
+  if (n != null && n.trim()) { SV.setPlayerName(n.trim()); toast('Вітаємо, ' + n.trim() + '! Так!'); }
 }
 
 function showIntro(g) {
@@ -359,7 +447,7 @@ export function onGameStart(game) {
 export function onQuit() {
   if (S.dlg) closeDialog();
   S.game = null; S.selB = null; els.hud.classList.add('hidden'); S.htmlCache = {};
-  if (S.wasOver) { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} S.wasOver = false; }
+  if (S.wasOver) { SV.deleteSlot(SAVE_KEY); S.wasOver = false; }
   showMenu();
 }
 export function onGameOver(game, result) { if (!S.endShown) { S.game = game; showEnd(result); } }
@@ -378,6 +466,21 @@ function onClick(e) {
     case 'help': return showHelp();
     case 'free': return S.api.startMission('free');
     case 'continue': if (!S.api.loadSaved()) toast('Збереження не знайдено'); return;
+    case 'saves': return showSaves();
+    case 'layout': { const order = ['auto', 'phone', 'tablet']; const n = order[(order.indexOf(layoutPref()) + 1) % 3]; try { localStorage.setItem(LAYOUT_KEY, n); } catch (e) {} applyLayout(); return showMenu(); }
+    case 'drawer': els.botcol.classList.toggle('open'); els.mood.classList.add('hidden'); els.bag.classList.add('hidden'); return;
+    case 'speedcyc': { if (!g) return; if (g.paused) { g.paused = false; g.speed = 1; } else g.speed = g.speed >= 3 ? 1 : g.speed + 1; return; }
+    case 'slot-load': {
+      if (S.game && !S.game.over) S.api.save(); // поточну гру — в автозбереження
+      S.pausedBy = false; closeOverlay();
+      if (!S.api.loadSaved(t.dataset.id)) toast('Не вдалося завантажити', 'warn'); else toast('Завантажено. Продовжуємо будувати державу!');
+      return;
+    }
+    case 'slot-save': { if (S.api.save(t.dataset.id)) { toast('Збережено! 💾'); showSaves(); } else toast('Не вдалося зберегти — забагато місця зайнято', 'warn'); return; }
+    case 'slot-del': { if (confirm('Видалити це збереження? Повернути не вийде.')) { SV.deleteSlot(t.dataset.id); showSaves(); } return; }
+    case 'set-name': askName(); return showSaves();
+    case 'export': return exportSaves();
+    case 'import': return importSaves();
     case 'mission': return S.api.startMission(t.dataset.id);
     case 'retry': return S.api.startMission(t.dataset.id);
     case 'start': { closeOverlay(); if (g) { g.paused = false; S.pausedBy = false; } return; }
@@ -445,6 +548,7 @@ function pickBuild(id) {
   if (g.ui.mode === 'build' && g.ui.buildType === id) return cancelMode();
   g.selection = []; S.demolish = false; closeInfo(false);
   g.ui.mode = 'build'; g.ui.buildType = id; S.preview = null;
+  if (isPhone()) els.botcol.classList.remove('open');
   const def = BUILDINGS[id];
   if (!world.canAfford(g, id)) toast(lackText(def.cost, g) + ' (можна подивитись, де поставити)', 'warn');
   else if (def.wall) toast('Веди пальцем по карті, щоб малювати.', 'info');
@@ -706,6 +810,7 @@ function tick(g) {
   setHTML(els.chipWave, wave, 'wave');
   // швидкість
   els.speed.querySelectorAll('.sp').forEach(b => { const v = +b.dataset.v; b.classList.toggle('on', v === 0 ? g.paused : (!g.paused && g.speed === v)); });
+  { const c = els.speed.querySelector('.sp-cyc'); const lbl = g.paused ? '▶' : g.speed + '×'; if (c && c.textContent !== lbl) { c.textContent = lbl; c.classList.toggle('on', !g.paused && g.speed > 1); } }
   // трекер цілей
   const m = missions.getMission(g.mission?.id);
   const prog = (m.progress ? m.progress(g) : []) || [];

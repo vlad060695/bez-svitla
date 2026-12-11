@@ -454,12 +454,13 @@ DYN.wheatfarm = DYN.potatofarm = (c, b, x, y, w, h, g) => {
 };
 
 // «щойно збудовано»: риштування й пил
-const born = new Map(); let bornG = null, bornT = 0;
+const born = new Map(); let bornG = null, bornT = 0, bornStart = 0;
 function bornAge(b, g) {
-  if (bornG !== g || g.t < bornT - 0.5) { born.clear(); bornG = g; }
+  if (bornG !== g || g.t < bornT - 0.5) { born.clear(); bornG = g; bornStart = g.t; }
   bornT = g.t;
   let t = born.get(b.id);
-  if (t === undefined) { t = g.t < 2 ? -99 : g.t; born.set(b.id, t); }
+  // усе, що вже стояло в перші 2 с показу гри (нова гра чи завантажене збереження), — без анімації
+  if (t === undefined) { t = g.t - bornStart < 2 ? -99 : g.t; born.set(b.id, t); }
   return g.t - t;
 }
 function buildFx(c, b, x, y, w, h, up, p, g) {

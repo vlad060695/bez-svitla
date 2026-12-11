@@ -43,14 +43,50 @@ export function newGame(opts = {}) {
 
 const SAVE_KEY = 'bez_svitla_save_v1';
 
-export function save(game, slot = SAVE_KEY) {
+// Слоти: автозбереження + 3 ручних. Мета зберігається окремо, щоб список читався швидко.
+export const SLOTS = [
+  { id: SAVE_KEY, name: 'Автозбереження', auto: true },
+  { id: 'bez_svitla_slot_1', name: 'Слот 1' },
+  { id: 'bez_svitla_slot_2', name: 'Слот 2' },
+  { id: 'bez_svitla_slot_3', name: 'Слот 3' },
+];
+const NAME_KEY = 'bez_svitla_name';
+export function playerName() { try { return localStorage.getItem(NAME_KEY) || ''; } catch (e) { return ''; } }
+export function setPlayerName(n) { try { localStorage.setItem(NAME_KEY, String(n || '').slice(0, 24)); } catch (e) {} }
+export function slotMeta(slot) {
+  try { const r = localStorage.getItem(slot + '_meta'); return r ? JSON.parse(r) : (localStorage.getItem(slot) ? {} : null); } catch (e) { return null; }
+}
+export function deleteSlot(slot) { try { localStorage.removeItem(slot); localStorage.removeItem(slot + '_meta'); } catch (e) {} }
+// попросити браузер не стирати дані (iOS Safari інакше може почистити за 7 днів без відвідин)
+export function persistStorage() { try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {} }
+
+// Експорт/імпорт усіх даних гри (збереження, прогрес кампанії, налаштування) — щоб перенести між пристроями
+export function exportAll() {
+  const out = { v: 1, app: 'bez-svitla', at: Date.now(), name: playerName(), keys: {} };
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('bez_svitla')) out.keys[k] = localStorage.getItem(k); } } catch (e) {}
+  return JSON.stringify(out);
+}
+export function importAll(text) {
+  const d = JSON.parse(text);
+  if (!d || d.app !== 'bez-svitla' || !d.keys) throw new Error('Це не файл збереження «Без світла»');
+  let n = 0;
+  for (const [k, v] of Object.entries(d.keys)) if (k.startsWith('bez_svitla') && typeof v === 'string') { localStorage.setItem(k, v); n++; }
+  return n;
+}
+
+export function save(game, slot = SAVE_KEY, missionName = '') {
   const m = game.map;
   const data = {
     ...game,
     map: { w: m.w, h: m.h, terrain: Array.from(m.terrain), wood: Array.from(m.wood), occ: Array.from(m.occ), ruins: m.ruins || [] },
     _bIndex: undefined, _uIndex: undefined, log: undefined, fx: [],
   };
-  try { localStorage.setItem(slot, JSON.stringify(data)); return true; } catch (e) { return false; }
+  try {
+    localStorage.setItem(slot, JSON.stringify(data));
+    const peasants = game.units.filter(u => u.owner === 'player' && u.type === 'peasant').length;
+    localStorage.setItem(slot + '_meta', JSON.stringify({ at: Date.now(), mission: game.mission && game.mission.id, missionName, t: game.t, peasants, name: playerName() }));
+    return true;
+  } catch (e) { return false; }
 }
 
 export function hasSave(slot = SAVE_KEY) {

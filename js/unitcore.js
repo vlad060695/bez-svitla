@@ -95,8 +95,11 @@ export function update(game, dt) {
       if (d < 0.35) {
         const push = (0.35 - d) * 0.3;
         const nx = dx / d * push, ny = dy / d * push;
-        if (isPassable(game, Math.floor(a.x - nx), Math.floor(a.y - ny), a.owner)) { a.x -= nx; a.y -= ny; }
-        if (isPassable(game, Math.floor(b.x + nx), Math.floor(b.y + ny), b.owner)) { b.x += nx; b.y += ny; }
+        // хто йде за маршрутом — проходить крізь інших (інакше двоє на одній клітинці штовхаються вічно)
+        const am = a.path.length > 0, bm = b.path.length > 0;
+        if (am && bm) continue;
+        if (!am && isPassable(game, Math.floor(a.x - nx), Math.floor(a.y - ny), a.owner)) { a.x -= nx; a.y -= ny; }
+        if (!bm && isPassable(game, Math.floor(b.x + nx), Math.floor(b.y + ny), b.owner)) { b.x += nx; b.y += ny; }
       }
     }
   }
