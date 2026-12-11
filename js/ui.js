@@ -215,7 +215,7 @@ function showEnd(result) {
   if (result === 'win' && idx >= 0) setDone(m.id);
   const stats = `⏱ ${TX.fmtTime(g.t)} · 🧑‍🌾 ${g.pop.peasants} · 🪙 ${Math.floor(g.stock.hrechka || 0)}`;
   const body = result === 'win'
-    ? `<h2 class="win">🏆 Перемога!</h2><p class="story">${TX.pick(TX.WIN_LINES)}</p>${next ? `<p class="goal">Відкрито: «${next.name}»</p>` : (idx >= 0 ? '<p class="goal">Кампанію пройдено. Світла все ще немає, але ви — справжні легенди.</p>' : '')}`
+    ? `<h2 class="win">🏆 Перемога!</h2><p class="story">${TX.pick(TX.WIN_LINES)}</p>${next ? `<p class="goal">Відкрито: «${next.name}»</p>` : (idx >= 0 ? '<p class="goal">Кампанію пройдено: від Житомира до Одеси. Світла все ще немає, але ви — справжні легенди (і Корольов пишається).</p>' : '')}`
     : `<h2 class="lose">💀 Поразка</h2><p class="story">${TX.pick(TX.LOSE_LINES)}</p>`;
   showOverlay(`<div class="card"><div class="kicker">${m.name}</div>${body}<div class="stats">${stats}</div>
     <div class="btns col">

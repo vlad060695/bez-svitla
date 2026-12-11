@@ -57,7 +57,7 @@ function killUnit(game, u, attacker) {
         parts.push('+' + n + ' ' + (RESOURCES[r] ? RESOURCES[r].icon : r));
       }
       fx(game, { kind: 'text', x: u.x, y: u.y - 0.5, text: parts.join(' '), color: '#4caf50', dur: 1.8 });
-      game.log('Награбоване повернулось. Мародер був невдахою.', 'good');
+      game.log('Награбоване повернулось. Мародер був невдахою — і ще й без декларації.', 'good');
     }
     if (Math.random() < 0.22) {
       const n = 1 + ((Math.random() * 3) | 0);
@@ -65,9 +65,9 @@ function killUnit(game, u, attacker) {
       fx(game, { kind: 'text', x: u.x, y: u.y - 0.4, text: '+' + n + ' 🪙', color: '#f2c230', dur: 1.5 });
     }
   } else if (isMilitary(u)) {
-    game.log(UNITS[u.type].name + ' загинув. Слава… і ще трохи слави.', 'bad');
+    game.log(UNITS[u.type].name + ' загинув. Слава… і ще трохи слави. Орден, на жаль, видати нема з чого.', 'bad');
   } else {
-    logThrottled(game, 'peasantDeath', 'Селянина вбито!', 'bad', 6);
+    logThrottled(game, 'peasantDeath', 'Селянина вбито! Їхня спілка вимагає компенсації — гречкою.', 'bad', 6);
   }
   unitcore.removeUnit(game, u);
 }
@@ -81,8 +81,8 @@ export function damageBuilding(game, b, dmg, attacker) {
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
   fx(game, { kind: 'death', x: cx, y: cy, dur: 1 });
   const def = BUILDINGS[b.type];
-  if (def && def.wall) logThrottled(game, 'wall', 'Ворог пробиває оборону!', 'bad', 12);
-  else if (b.type === 'keep') game.log('Хату Гетьмана зруйновано!', 'bad');
+  if (def && def.wall) logThrottled(game, 'wall', 'Ворог пробиває оборону! «Ми вже працюємо!» — відповіла оборона.', 'bad', 12);
+  else if (b.type === 'keep') game.log('Хату Гетьмана зруйновано! Світла в кінці тунелю, на жаль, теж не стало.', 'bad');
   else if (b.owner === 'player') game.log('Зруйновано: ' + (def ? def.name : b.type) + '.', 'bad');
   removeBuilding(game, b);
 }
