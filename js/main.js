@@ -38,7 +38,7 @@ const api = {
   },
   hasSave: () => state.hasSave(),
   save: () => game && state.save(game),
-  quitToMenu() { if (game) state.save(game); game = null; ui.onQuit(); },
+  quitToMenu() { if (game && !game.over) state.save(game); game = null; ui.onQuit(); },
 };
 
 function initSystems(loaded = false) {

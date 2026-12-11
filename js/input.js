@@ -20,7 +20,7 @@ export function init(canvas, getGame) {
   canvas.style.touchAction = 'none';
   canvas.addEventListener('pointerdown', e => {
     game = getGame(); if (!game) return;
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
     pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY, x0: e.offsetX, y0: e.offsetY, t0: performance.now() });
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];

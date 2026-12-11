@@ -1,7 +1,623 @@
-// STUB — буде замінено агентом ІНТЕРФЕЙС
-let api;
-export function init(a) { api = a; api.startMission('free'); }
-export function update(game) {}
-export function onGameStart(game) {}
-export function onQuit() {}
-export function onGameOver(game, result) {}
+// HUD, меню, панелі, наказі військові. Усе в DOM усередині #ui; тексти українською.
+import { BUILDINGS, BUILD_CATEGORIES, RESOURCES, STORAGE_OF, UNITS, TAX_LEVELS, RATIONS } from './config.js';
+import * as world from './world.js';
+import * as render from './render.js';
+import * as input from './input.js';
+import * as economy from './economy.js';
+import * as population from './population.js';
+import * as combat from './combat.js';
+import * as ai from './ai.js';
+import * as missions from './missions.js';
+import * as TX from './text.js';
+
+const SAVE_KEY = 'bez_svitla_save_v1';
+const PROG_KEY = 'bez_svitla_prog_v1';
+const $ = s => document.querySelector(s);
+const fn = (mod, name) => (typeof mod[name] === 'function' ? mod[name] : null);
+
+const S = {
+  api: null, game: null, tab: 'hutir', demolish: false, preview: null, lastPtr: 'mouse', paintLast: null,
+  overlay: null, pausedBy: false, endShown: false, lastTick: 0, qty: 10, htmlCache: {}, hintShown: false,
+  trackerOpen: true, selB: null, paintWarn: 0,
+};
+let els = {};
+const bcardRefs = [];
+let chipEls = [];
+
+// ---------- прогрес кампанії ----------
+function getProg() { try { return JSON.parse(localStorage.getItem(PROG_KEY)) || { done: {} }; } catch (e) { return { done: {} }; } }
+function setDone(id) { const p = getProg(); p.done[id] = true; try { localStorage.setItem(PROG_KEY, JSON.stringify(p)); } catch (e) {} }
+const campaign = () => missions.MISSIONS.filter(m => !m.free);
+function unlocked(idx) { if (idx === 0) return true; return !!getProg().done[campaign()[idx - 1].id]; }
+
+// ---------- утиліти ----------
+function setHTML(el, html, key) {
+  key = key || el.id;
+  if (S.htmlCache[key] === html) return;
+  S.htmlCache[key] = html; el.innerHTML = html;
+}
+function costHTML(cost, game) {
+  const parts = Object.entries(cost || {}).map(([r, n]) => {
+    const lack = game && (game.stock[r] || 0) < n;
+    return `<span class="${lack ? 'lack' : ''}">${RESOURCES[r]?.icon || r}${n}</span>`;
+  });
+  return parts.length ? parts.join(' ') : '<span>безкоштовно</span>';
+}
+function lackText(cost, game) {
+  const miss = Object.entries(cost || {}).filter(([r, n]) => (game.stock[r] || 0) < n)
+    .map(([r, n]) => `${RESOURCES[r]?.icon || ''} ${RESOURCES[r]?.name || r} (ще ${Math.ceil(n - (game.stock[r] || 0))})`);
+  return miss.length ? 'Не вистачає: ' + miss.join(', ') : '';
+}
+const isMil = u => u.owner === 'player' && !u.dead && (fn(combat, 'isMilitary') ? combat.isMilitary(u) : ['vylonosets', 'luchnyk', 'kozak'].includes(u.type));
+const signed = v => (v > 0 ? '+' : '') + (Math.round(v * 10) / 10);
+
+export function toast(text, kind = 'info') {
+  if (!els.toasts) return;
+  const last = els.toasts.lastElementChild;
+  if (last && last.dataset.t === text) { last.remove(); }
+  const d = document.createElement('div');
+  d.className = 'toast ' + kind; d.textContent = text; d.dataset.t = text;
+  els.toasts.appendChild(d);
+  while (els.toasts.children.length > 3) els.toasts.firstChild.remove();
+  setTimeout(() => d.classList.add('out'), 2600);
+  setTimeout(() => d.remove(), 3100);
+}
+
+// ---------- ініціалізація ----------
+export function init(api) {
+  S.api = api;
+  const root = $('#ui');
+  root.innerHTML = `
+  <div id="hud" class="hidden">
+    <div id="topcol">
+      <div id="topbar">
+        <button id="btn-menu" class="ibtn" data-act="pause" title="Меню">☰</button>
+        <div id="res" class="chips"></div>
+        <div id="stat" class="chips">
+          <span id="chip-pop" class="chip btn-chip" data-act="mood" title="Настрій: тапни, щоб побачити причини"></span>
+          <span id="chip-peas" class="chip"></span>
+          <span id="chip-wave" class="chip"></span>
+        </div>
+        <div id="speed">
+          <button class="ibtn sp" data-act="speed" data-v="0">⏸</button>
+          <button class="ibtn sp" data-act="speed" data-v="1">1×</button>
+          <button class="ibtn sp" data-act="speed" data-v="2">2×</button>
+          <button class="ibtn sp" data-act="speed" data-v="3">3×</button>
+        </div>
+      </div>
+      <div id="tracker" data-act="tracker"></div>
+      <div id="feed"></div>
+    </div>
+    <div id="mood-pop" class="popover hidden"></div>
+    <div id="side" class="panel hidden"></div>
+    <div id="botcol">
+      <div id="modebar" class="hidden"></div>
+      <div id="tabsrow"><div id="tabs"></div><div id="tools"></div></div>
+      <div id="blist"></div>
+    </div>
+  </div>
+  <div id="toasts"></div>
+  <div id="overlay" class="hidden"></div>`;
+  els = { hud: $('#hud'), res: $('#res'), chipPop: $('#chip-pop'), chipPeas: $('#chip-peas'), chipWave: $('#chip-wave'),
+    tracker: $('#tracker'), feed: $('#feed'), mood: $('#mood-pop'), side: $('#side'), modebar: $('#modebar'),
+    tabs: $('#tabs'), tools: $('#tools'), blist: $('#blist'), toasts: $('#toasts'), overlay: $('#overlay'),
+    topbar: $('#topbar'), botcol: $('#botcol'), speed: $('#speed') };
+
+  // ресурси
+  const mk = (r) => `<span class="chip" title="${RESOURCES[r].name}"><i>${RESOURCES[r].icon}</i><b data-v="${r}">0</b></span>`;
+  const grp = (title, rs) => `<span class="chip grp" title="${title}">${rs.map(r => `<i>${RESOURCES[r].icon}</i><b data-v="${r}">0</b>`).join('')}</span>`;
+  els.res.innerHTML = ['wood', 'stone', 'wheat', 'flour', 'samohon', 'hrechka'].map(mk).join('') +
+    grp('Їжа: хліб, картопля, сало', ['bread', 'potato', 'salo']) + grp('Зброя: вила, луки, шаблі', ['pitchfork', 'bow', 'sabre']);
+  chipEls = [...els.res.querySelectorAll('[data-v]')].map(e => ({ e, r: e.dataset.v, v: -1 }));
+
+  // вкладки будівництва
+  els.tabs.innerHTML = BUILD_CATEGORIES.map(c => `<button class="tab" data-act="tab" data-id="${c.id}">${c.name}</button>`).join('');
+  els.tools.innerHTML = `<button class="tool" id="tool-army" data-act="army" title="Вибрати все військо">🛡️ Все військо <b></b></button>
+    <button class="tool" id="tool-demo" data-act="demolish" title="Знести будівлю">🔨 Знести</button>`;
+
+  // делегування кліків
+  root.addEventListener('click', onClick);
+  input.hooks.tap = onTap;
+  input.hooks.paint = onPaint;
+  input.hooks.paintEnd = () => { S.paintLast = null; S.paintWarn = 0; };
+  input.hooks.selectRect = onSelectRect;
+  input.hooks.rightClick = onRightClick;
+  window.addEventListener('pointerdown', e => { S.lastPtr = e.pointerType || 'mouse'; }, true);
+  window.addEventListener('keydown', onKey);
+  // тап по карті закриває випливаюче вікно настрою
+  $('#view').addEventListener('pointerdown', () => els.mood.classList.add('hidden'));
+  setAppleIcon();
+  showMenu();
+}
+
+function setAppleIcon() {
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 180;
+    const x = c.getContext('2d');
+    x.fillStyle = '#1d1a16'; x.fillRect(0, 0, 180, 180);
+    x.fillStyle = '#2a5db0'; x.beginPath(); x.arc(90, 90, 70, Math.PI, 0); x.fill();
+    x.fillStyle = '#f2c230'; x.beginPath(); x.arc(90, 90, 70, 0, Math.PI); x.fill();
+    x.fillStyle = '#1d1a16'; x.beginPath(); x.moveTo(40, 120); x.lineTo(40, 88); x.lineTo(90, 52); x.lineTo(140, 88); x.lineTo(140, 120); x.fill();
+    x.fillStyle = '#f2c230'; x.fillRect(80, 92, 20, 28);
+    const l = document.createElement('link'); l.rel = 'apple-touch-icon'; l.href = c.toDataURL('image/png');
+    document.head.appendChild(l);
+  } catch (e) {}
+}
+
+// ---------- екрани / оверлей ----------
+function showOverlay(html, cls = '') {
+  els.overlay.className = cls; els.overlay.innerHTML = html; S.overlay = cls || 'card';
+  const g = S.game;
+  if (g && !S.pausedBy && !g.paused) { g.paused = true; S.pausedBy = true; }
+}
+function closeOverlay() {
+  els.overlay.className = 'hidden'; els.overlay.innerHTML = ''; S.overlay = null;
+  if (S.game && S.pausedBy) { S.game.paused = false; }
+  S.pausedBy = false;
+}
+
+function showMenu() {
+  const hasSave = S.api.hasSave();
+  els.hud.classList.add('hidden');
+  showOverlay(`<div class="menu">
+    <div class="logo">БЕЗ <span>СВІТЛА</span></div>
+    <div class="sub">${TX.pick(TX.SUBTITLES)}</div>
+    <div class="menubtns">
+      <button class="btn big" data-act="campaign">🏰 ${TX.MENU_BUTTONS.campaign}</button>
+      ${hasSave ? `<button class="btn big" data-act="continue">▶️ ${TX.MENU_BUTTONS.cont}</button>` : ''}
+      <button class="btn big sec" data-act="free">🌾 ${TX.MENU_BUTTONS.free}</button>
+      <button class="btn big sec" data-act="help">❓ ${TX.MENU_BUTTONS.help}</button>
+    </div>
+    <div class="tip">💡 ${TX.pick(TX.TIPS)}</div>
+  </div>`, 'menuwrap');
+}
+
+function showCampaign() {
+  const prog = getProg();
+  const list = campaign().map((m, i) => {
+    const ok = unlocked(i), done = prog.done[m.id];
+    return `<button class="mrow ${ok ? '' : 'locked'}" ${ok ? '' : 'disabled'} data-act="mission" data-id="${m.id}">
+      <span class="mnum">${done ? '✅' : ok ? i + 1 : '🔒'}</span>
+      <span class="mtxt"><b>${m.name}</b><small>${ok ? m.goalText : 'Спершу заверши попередню місію.'}</small></span></button>`;
+  }).join('');
+  showOverlay(`<div class="card wide"><h2>Кампанія</h2><div class="mlist">${list}</div>
+    <div class="btns"><button class="btn sec" data-act="menu">← Назад</button></div></div>`, 'dim');
+}
+
+function showHelp() {
+  showOverlay(`<div class="card wide helpcard">${TX.HELP_HTML}<div class="btns"><button class="btn" data-act="${S.game ? 'resume' : 'menu'}">${S.game ? 'Зрозуміло' : '← Назад'}</button></div></div>`, 'dim');
+}
+
+function showPause() {
+  showOverlay(`<div class="card"><h2>Пауза</h2><p class="joke">${TX.pick(TX.FLAVOR)}</p>
+    <div class="menubtns">
+      <button class="btn big" data-act="resume">▶️ Продовжити</button>
+      <button class="btn big sec" data-act="help">❓ Як грати</button>
+      <button class="btn big sec" data-act="quit">💾 Зберегти і вийти</button>
+    </div></div>`, 'dim');
+}
+
+function showIntro(g) {
+  const m = missions.getMission(g.mission?.id);
+  showOverlay(`<div class="card wide"><div class="kicker">${m.free ? 'Вільна гра' : 'Місія'}</div><h2>${m.name}</h2>
+    <p class="story">${m.intro.replace(/\n\n?/g, '<br><br>')}</p>
+    <div class="goal">🎯 <b>Мета:</b> ${m.goalText}</div>
+    <div class="tip">💡 ${TX.pick(TX.TIPS)}</div>
+    <div class="btns"><button class="btn big" data-act="start">Поїхали!</button></div></div>`, 'dim');
+}
+
+function showEnd(result) {
+  const g = S.game; if (!g) return;
+  S.endShown = true;
+  const m = missions.getMission(g.mission?.id);
+  const idx = campaign().findIndex(x => x.id === m.id);
+  const next = result === 'win' ? campaign()[idx + 1] : null;
+  if (result === 'win' && idx >= 0) setDone(m.id);
+  const stats = `⏱ ${TX.fmtTime(g.t)} · 🧑‍🌾 ${g.pop.peasants} · 🪙 ${Math.floor(g.stock.hrechka || 0)}`;
+  const body = result === 'win'
+    ? `<h2 class="win">🏆 Перемога!</h2><p class="story">${TX.pick(TX.WIN_LINES)}</p>${next ? `<p class="goal">Відкрито: «${next.name}»</p>` : (idx >= 0 ? '<p class="goal">Кампанію пройдено. Світла все ще немає, але ви — справжні легенди.</p>' : '')}`
+    : `<h2 class="lose">💀 Поразка</h2><p class="story">${TX.pick(TX.LOSE_LINES)}</p>`;
+  showOverlay(`<div class="card"><div class="kicker">${m.name}</div>${body}<div class="stats">${stats}</div>
+    <div class="btns col">
+      ${next ? `<button class="btn big" data-act="mission" data-id="${next.id}">Наступна місія →</button>` : ''}
+      <button class="btn ${next ? 'sec' : 'big'}" data-act="retry" data-id="${m.id}">${result === 'win' ? 'Зіграти ще раз' : 'Спробувати ще'}</button>
+      <button class="btn sec" data-act="endmenu">До меню</button>
+    </div></div>`, 'dim');
+}
+
+// ---------- життєвий цикл ----------
+export function onGameStart(game) {
+  S.game = game; S.wasOver = false; S.selB = null; S.demolish = false; S.preview = null; S.endShown = false; S.pausedBy = false;
+  S.tab = 'hutir'; S.htmlCache = {};
+  game.ui = game.ui || { mode: 'none', buildType: null };
+  game.ui.mode = 'none'; game.ui.buildType = null; game.ui.selB = null; game.selection = [];
+  els.overlay.className = 'hidden'; els.overlay.innerHTML = ''; S.overlay = null;
+  els.hud.classList.remove('hidden'); els.mood.classList.add('hidden');
+  renderBuildList();
+  if (game.t < 1 && !game.over) { game.paused = true; showIntro(game); S.pausedBy = true; }
+  else game.paused = false;
+  game.log(TX.pick(TX.FLAVOR), 'info');
+}
+export function onQuit() {
+  S.game = null; S.selB = null; els.hud.classList.add('hidden'); S.htmlCache = {};
+  if (S.wasOver) { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} S.wasOver = false; }
+  showMenu();
+}
+export function onGameOver(game, result) { if (!S.endShown) { S.game = game; showEnd(result); } }
+
+// ---------- кліки по DOM ----------
+function onClick(e) {
+  const t = e.target.closest('[data-act]');
+  if (!t || t.disabled) return;
+  const a = t.dataset.act, g = S.game;
+  switch (a) {
+    case 'campaign': return showCampaign();
+    case 'menu': return showMenu();
+    case 'help': return showHelp();
+    case 'free': return S.api.startMission('free');
+    case 'continue': if (!S.api.loadSaved()) toast('Збереження не знайдено'); return;
+    case 'mission': return S.api.startMission(t.dataset.id);
+    case 'retry': return S.api.startMission(t.dataset.id);
+    case 'start': { closeOverlay(); if (g) { g.paused = false; S.pausedBy = false; } return; }
+    case 'resume': return closeOverlay();
+    case 'pause': return showPause();
+    case 'quit': S.pausedBy = false; S.wasOver = false; return S.api.quitToMenu();
+    case 'endmenu': S.wasOver = true; S.pausedBy = false; return S.api.quitToMenu();
+  }
+  if (!g) return;
+  switch (a) {
+    case 'speed': { const v = +t.dataset.v; if (v === 0) g.paused = true; else { g.paused = false; g.speed = v; } return; }
+    case 'tracker': S.trackerOpen = !S.trackerOpen; return;
+    case 'mood': els.mood.classList.toggle('hidden'); return;
+    case 'tab': S.tab = t.dataset.id; return renderBuildList();
+    case 'build': return pickBuild(t.dataset.id);
+    case 'demolish': return toggleDemolish();
+    case 'army': return selectAllArmy();
+    case 'cancel': return cancelMode();
+    case 'confirm': if (S.preview && g.ui.buildType) { tryPlace(g.ui.buildType, S.preview); } return;
+    case 'close': return closeInfo();
+    case 'razing': { const b = world.getBuilding(g, S.selB); if (b) doDemolish(b); return; }
+    case 'tax-': case 'tax+': { const lv = (g.pop.tax ?? 0) + (a === 'tax+' ? 1 : -1); if (lv >= -2 && lv <= 3) fn(population, 'setTax')?.(g, lv); return; }
+    case 'rat-': case 'rat+': { const lv = (g.pop.ration ?? 2) + (a === 'rat+' ? 1 : -1); if (lv >= 0 && lv <= 3) fn(population, 'setRation')?.(g, lv); return; }
+    case 'hire': return doHire(t.dataset.t);
+    case 'qty': S.qty = +t.dataset.n; return;
+    case 'trade': return doTrade(t.dataset.r, t.dataset.k);
+  }
+}
+
+function onKey(e) {
+  const g = S.game; if (!g) return;
+  if (e.key === 'Escape') { cancelMode(); closeInfo(); els.mood.classList.add('hidden'); }
+  else if (e.key === ' ' && !S.overlay) { g.paused = !g.paused; e.preventDefault(); }
+  else if (!S.overlay && '123'.includes(e.key) && e.key) { g.paused = false; g.speed = +e.key; }
+}
+
+// ---------- будівництво ----------
+function renderBuildList() {
+  const g = S.game;
+  els.tabs.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.id === S.tab));
+  bcardRefs.length = 0;
+  const items = Object.entries(BUILDINGS).filter(([, d]) => d.category === S.tab);
+  els.blist.innerHTML = items.map(([id, d]) => `<button class="bcard" data-act="build" data-id="${id}" title="${d.desc || ''}">
+      <span class="bi">${TX.BUILDING_ICONS[id] || '🏠'}</span><span class="bn">${d.name}</span><span class="bc"></span></button>`).join('');
+  [...els.blist.children].forEach((el, i) => bcardRefs.push({ el, id: items[i][0], cost: el.querySelector('.bc'), key: '' }));
+  refreshBuildList();
+  els.blist.scrollLeft = 0;
+}
+function refreshBuildList() {
+  const g = S.game; if (!g) return;
+  for (const r of bcardRefs) {
+    const def = BUILDINGS[r.id];
+    const ok = world.canAfford(g, r.id);
+    const key = (ok ? '1' : '0') + (g.ui.buildType === r.id && g.ui.mode === 'build' ? 'S' : '') + Object.keys(def.cost || {}).map(k => k + Math.floor(g.stock[k] || 0)).join();
+    if (key === r.key) continue;
+    r.key = key;
+    r.el.classList.toggle('poor', !ok);
+    r.el.classList.toggle('sel', g.ui.buildType === r.id && g.ui.mode === 'build');
+    r.cost.innerHTML = costHTML(def.cost, g);
+  }
+}
+function pickBuild(id) {
+  const g = S.game;
+  if (g.ui.mode === 'build' && g.ui.buildType === id) return cancelMode();
+  g.selection = []; S.demolish = false; closeInfo(false);
+  g.ui.mode = 'build'; g.ui.buildType = id; S.preview = null;
+  const def = BUILDINGS[id];
+  if (!world.canAfford(g, id)) toast(lackText(def.cost, g) + ' (можна подивитись, де поставити)', 'warn');
+  else if (def.wall) toast('Веди пальцем по карті, щоб малювати.', 'info');
+  else if (S.lastPtr !== 'mouse' && !S.hintShown) { S.hintShown = true; toast('Тапни на карті — побачиш привид. Тапни ще раз — збудуємо.', 'info'); }
+}
+function cancelMode() {
+  const g = S.game; if (!g) return;
+  g.ui.mode = 'none'; g.ui.buildType = null; S.preview = null; S.demolish = false; g.selection = [];
+}
+function toggleDemolish() {
+  const g = S.game;
+  const on = !S.demolish; cancelMode(); closeInfo(false); S.demolish = on;
+  if (on) toast('Тапни на свою будівлю, щоб знести.', 'info');
+}
+function tryPlace(type, o) {
+  const g = S.game, def = BUILDINGS[type];
+  if (!world.canPlace(g, type, o.x, o.y)) {
+    toast(def.needsTerrain === 'rock' ? 'Каменоломню ставлять на скелі.' : 'Тут не можна будувати.', 'warn'); return false;
+  }
+  if (!world.canAfford(g, type)) { toast(lackText(def.cost, g), 'warn'); return false; }
+  const b = world.placeBuilding(g, type, o.x, o.y);
+  if (!b) { toast('Не вдалося побудувати.', 'warn'); return false; }
+  S.preview = null; render.hover.visible = S.lastPtr === 'mouse';
+  g.fx.push({ kind: 'text', x: o.x + def.w / 2, y: o.y, text: '🔨', color: '#fff', t: 0, dur: 0.9 });
+  refreshBuildList();
+  return true;
+}
+function tapBuild(tile) {
+  const g = S.game, type = g.ui.buildType, def = BUILDINGS[type];
+  if (def.wall) { placeWallAt(tile.x, tile.y, true); return; }
+  const o = render.ghostOrigin(type, tile.x, tile.y);
+  if (S.lastPtr === 'mouse') { tryPlace(type, o); return; }
+  const p = S.preview;
+  if (p && tile.x >= p.x && tile.x < p.x + def.w && tile.y >= p.y && tile.y < p.y + def.h) { tryPlace(type, p); return; }
+  S.preview = { x: o.x, y: o.y, hx: tile.x, hy: tile.y };
+  render.hover.x = tile.x; render.hover.y = tile.y; render.hover.visible = true;
+  setTimeout(() => { if (S.preview) render.hover.visible = true; }, 0);
+}
+function placeWallAt(x, y, loud) {
+  const g = S.game, type = g.ui.buildType;
+  if (!world.canPlace(g, type, x, y)) return;
+  if (!world.canAfford(g, type)) { if (loud || !S.paintWarn) { toast(lackText(BUILDINGS[type].cost, g), 'warn'); S.paintWarn = 1; } return; }
+  world.placeBuilding(g, type, x, y);
+}
+function onPaint(tile) {
+  const g = S.game; if (!g || g.ui.mode !== 'build' || !BUILDINGS[g.ui.buildType]?.wall || S.overlay) return;
+  const p = S.paintLast;
+  if (!p) placeWallAt(tile.x, tile.y, true);
+  else { // лінія Брезенхема між попередньою і поточною клітинками
+    let x = p.x, y = p.y; const dx = Math.abs(tile.x - x), dy = Math.abs(tile.y - y), sx = x < tile.x ? 1 : -1, sy = y < tile.y ? 1 : -1;
+    let err = dx - dy, n = 0;
+    while (n++ < 200) {
+      if (x !== p.x || y !== p.y) placeWallAt(x, y, false);
+      if (x === tile.x && y === tile.y) break;
+      const e2 = 2 * err; if (e2 > -dy) { err -= dy; x += sx; } if (e2 < dx) { err += dx; y += sy; }
+    }
+  }
+  S.paintLast = { x: tile.x, y: tile.y };
+}
+
+function doDemolish(b) {
+  const g = S.game;
+  if (b.type === 'keep') { toast('Хату Гетьмана зносити не можна. Тут ще люди живуть.', 'warn'); return; }
+  if (b.owner !== 'player') return;
+  const name = BUILDINGS[b.type].name;
+  if (fn(economy, 'demolish')) economy.demolish(g, b); else world.removeBuilding(g, b);
+  toast('Знесено: ' + name, 'info');
+  if (S.selB === b.id) closeInfo();
+}
+function tapDemolish(tile) {
+  const b = world.buildingAt(S.game, tile.x, tile.y);
+  if (b) doDemolish(b);
+}
+
+// ---------- тапи по карті ----------
+function unitAt(g, fx, fy, pred) {
+  let best = null, bd = 0.85;
+  for (const u of g.units) {
+    if (u.hidden || u.dead || !pred(u)) continue;
+    const d = Math.hypot(u.x - fx, u.y - 0.2 - fy);
+    if (d < bd) { bd = d; best = u; }
+  }
+  return best;
+}
+function setSelection(g, ids) { g.selection = ids; g.ui.mode = ids.length ? 'command' : 'none'; if (ids.length) { closeInfo(false); S.demolish = false; } }
+
+function onTap(tile, sx, sy) {
+  const g = S.game; if (!g || g.over || S.overlay) return;
+  els.mood.classList.add('hidden');
+  if (g.ui.mode === 'build' && g.ui.buildType) return tapBuild(tile);
+  if (S.demolish) return tapDemolish(tile);
+  const enemyU = unitAt(g, tile.fx, tile.fy, u => u.owner !== 'player');
+  const myU = unitAt(g, tile.fx, tile.fy, isMil);
+  const bld = world.buildingAt(g, tile.x, tile.y);
+  if (g.selection.length) {
+    if (enemyU) return order('attack', { unit: enemyU }, enemyU.x, enemyU.y);
+    if (bld && bld.owner !== 'player') return order('attack', { building: bld }, bld.x + bld.w / 2, bld.y + bld.h / 2);
+    if (myU) return setSelection(g, [myU.id]);
+    if (bld) { setSelection(g, []); return openInfo(bld); }
+    return orderMove(tile);
+  }
+  if (myU) return setSelection(g, [myU.id]);
+  if (enemyU) { toast(`${TX.UNIT_ICONS[enemyU.type] || '⚔️'} ${UNITS[enemyU.type]?.name || 'Ворог'} — ❤️ ${Math.ceil(enemyU.hp)}/${enemyU.maxHp}`, 'info'); return; }
+  const pu = unitAt(g, tile.fx, tile.fy, u => u.owner === 'player');
+  if (pu && !bld) { toast(`${TX.UNIT_ICONS[pu.type] || ''} ${UNITS[pu.type]?.name || ''}${pu.carry?.n ? ' (несе ' + (RESOURCES[pu.carry.res]?.icon || '') + pu.carry.n + ')' : ''}`, 'info'); return; }
+  if (bld) return openInfo(bld);
+  closeInfo();
+}
+function order(kind, target, tx, ty) {
+  const g = S.game, ids = g.selection.slice();
+  const f = kind === 'attack' ? fn(combat, 'commandAttack') : fn(combat, 'commandMove');
+  if (!f) { toast('Військо ще не готове до наказів.', 'warn'); return; }
+  if (kind === 'attack') f(g, ids, target); else f(g, ids, tx, ty);
+  g.fx.push({ kind: 'text', x: tx, y: ty, text: kind === 'attack' ? '⚔️' : '📍', color: '#fff', t: 0, dur: 0.8 });
+}
+function orderMove(tile) {
+  const g = S.game, f = fn(combat, 'commandMove');
+  if (!f) { toast('Військо ще не готове до наказів.', 'warn'); return; }
+  f(g, g.selection.slice(), tile.x, tile.y);
+  g.fx.push({ kind: 'text', x: tile.x + 0.5, y: tile.y + 0.5, text: '📍', color: '#fff', t: 0, dur: 0.8 });
+}
+function onRightClick(tile) {
+  const g = S.game; if (!g || g.over || S.overlay) return;
+  if (g.ui.mode === 'build' || S.demolish) { cancelMode(); return; }
+  if (!g.selection.length) return;
+  const enemyU = unitAt(g, tile.fx, tile.fy, u => u.owner !== 'player');
+  const bld = world.buildingAt(g, tile.x, tile.y);
+  if (enemyU) order('attack', { unit: enemyU }, enemyU.x, enemyU.y);
+  else if (bld && bld.owner !== 'player') order('attack', { building: bld }, bld.x + bld.w / 2, bld.y + bld.h / 2);
+  else orderMove(tile);
+}
+function onSelectRect(x0, y0, x1, y1) {
+  const g = S.game; if (!g || S.overlay) return;
+  const a = render.screenToTile(Math.min(x0, x1), Math.min(y0, y1)), b = render.screenToTile(Math.max(x0, x1), Math.max(y0, y1));
+  const ids = g.units.filter(u => isMil(u) && !u.hidden && u.x >= a.fx && u.x <= b.fx && u.y >= a.fy && u.y <= b.fy).map(u => u.id);
+  if (ids.length) { cancelModeKeep(); setSelection(g, ids); }
+}
+function cancelModeKeep() { const g = S.game; g.ui.buildType = null; S.preview = null; S.demolish = false; }
+function selectAllArmy() {
+  const g = S.game;
+  const ids = g.units.filter(isMil).map(u => u.id);
+  if (!ids.length) { toast('Війська ще немає. Збудуй Січ і найми бійців.', 'warn'); return; }
+  cancelModeKeep(); setSelection(g, ids);
+  toast(`Вибрано воїнів: ${ids.length}. Тапни на землю — йти, на ворога — бити.`, 'info');
+}
+
+// ---------- панель будівлі ----------
+function openInfo(b) { S.selB = b.id; S.game.ui.selB = b.id; S.htmlCache.side = ''; els.mood.classList.add('hidden'); }
+function closeInfo(clear = true) {
+  S.selB = null; if (S.game) S.game.ui.selB = null; els.side.classList.add('hidden'); S.htmlCache.side = '';
+}
+function doHire(type) {
+  const g = S.game, f = fn(combat, 'hire');
+  if (!f) { toast('Найм поки недоступний.', 'warn'); return; }
+  const r = f(g, type);
+  if (r === true) toast(`Найнято: ${UNITS[type].name}`, 'good');
+  else toast(typeof r === 'string' ? r : 'Не вдалося найняти.', 'warn');
+}
+function doTrade(res, kind) {
+  const g = S.game, f = fn(economy, 'trade');
+  if (!f) { toast('Базар поки зачинено.', 'warn'); return; }
+  const ok = f(g, res, S.qty, kind);
+  if (!ok) toast(kind === 'buy' ? 'Не вистачає гречки (або місця на складі).' : 'Немає стільки на продаж.', 'warn');
+}
+
+function moodHTML(g) {
+  const rows = fn(population, 'getMoodBreakdown')?.(g) || [];
+  if (!rows.length) return '<div class="sm">Настрій складається з їжі, податків і самогону.</div>';
+  return rows.map(r => `<div class="mrow2"><span>${r.label}</span><b class="${r.value < 0 ? 'neg' : 'pos'}">${signed(r.value)}</b></div>`).join('');
+}
+
+function stepper(act, title, name, sub) {
+  return `<div class="stepper"><div class="st-t">${title}</div><div class="srow"><button class="sb" data-act="${act}-">−</button>
+    <div class="mid"><b>${name}</b><small>${sub}</small></div><button class="sb" data-act="${act}+">＋</button></div></div>`;
+}
+
+function infoHTML(g, b) {
+  const def = BUILDINGS[b.type], mine = b.owner === 'player';
+  const pct = Math.max(0, Math.min(100, b.hp / b.maxHp * 100));
+  let h = `<div class="ph"><span class="pt">${TX.BUILDING_ICONS[b.type] || ''} ${def.name}${mine ? '' : ' <em>(ворожа)</em>'}</span><button class="x" data-act="close">✕</button></div>`;
+  h += `<div class="pd">${def.desc || ''}</div>`;
+  h += `<div class="bar ${pct < 35 ? 'red' : ''}"><i style="width:${pct}%"></i></div><div class="sm">❤️ ${Math.ceil(b.hp)} / ${b.maxHp}</div>`;
+  if (!mine) return h;
+  if (def.workers) h += `<div class="sm">👷 Працівники: <b>${b.workers?.length || 0}/${def.workers}</b></div>`;
+  if (def.housing) h += `<div class="sm">🏠 Місць: <b>${def.housing}</b> · селян: ${g.pop.peasants}/${g.pop.housing}</div>`;
+  const st = fn(economy, 'buildingStatus')?.(g, b);
+  if (st) h += `<div class="status">${st}</div>`;
+
+  if (b.type === 'keep') {
+    const tl = TAX_LEVELS.find(l => l.level === (g.pop.tax ?? 0)) || TAX_LEVELS[2];
+    const rl = RATIONS.find(l => l.level === (g.pop.ration ?? 2)) || RATIONS[2];
+    h += stepper('tax', '🪙 Податки', tl.name, `${tl.perPeasant >= 0 ? '+' : ''}${tl.perPeasant} гречки/селянина · настрій ${signed(tl.mood)}`);
+    h += stepper('rat', '🍽️ Пайки', rl.name, `їжа ×${rl.eat} · настрій ${signed(rl.mood)}`);
+    const food = fn(population, 'foodTotal')?.(g);
+    if (food != null) h += `<div class="sm">🍞 Їжі разом: <b>${Math.floor(food)}</b></div>`;
+    h += `<div class="st-t">Настрій: ${Math.round(g.pop.popularity)}%</div>` + moodHTML(g);
+  }
+  if (b.type === 'barracks') {
+    const army = g.units.filter(isMil).length;
+    h += `<div class="st-t">Найняти (військо: ${army})</div><div class="hires">` +
+      ['vylonosets', 'luchnyk', 'kozak'].map(t => `<button class="hire" data-act="hire" data-t="${t}"><span class="bi">${TX.UNIT_ICONS[t]}</span><b>${UNITS[t].name}</b><small>${costHTML(UNITS[t].hire, g)}</small></button>`).join('') +
+      `</div><div class="sm">Потрібен вільний селянин.</div>`;
+  }
+  if (b.type === 'market') {
+    const P = economy.PRICES;
+    h += `<div class="st-t">Базар · кількість:</div><div class="qty">` +
+      [1, 5, 10, 50].map(n => `<button class="qb ${S.qty === n ? 'on' : ''}" data-act="qty" data-n="${n}">${n}</button>`).join('') + `</div>`;
+    if (P && typeof P === 'object') {
+      h += `<div class="sm">🪙 У тебе: <b>${Math.floor(g.stock.hrechka || 0)}</b></div><div class="trade">`;
+      for (const [r, p] of Object.entries(P)) {
+        if (r === 'hrechka') continue;
+        h += `<div class="trow"><span class="tn">${RESOURCES[r]?.icon || ''} ${RESOURCES[r]?.name || r} <small>${Math.floor(g.stock[r] || 0)}</small></span>
+          <button class="tb buy" data-act="trade" data-r="${r}" data-k="buy">Купити ${(p.buy * S.qty).toFixed(p.buy < 1 ? 1 : 0).replace('.0', '')}🪙</button>
+          <button class="tb sell" data-act="trade" data-r="${r}" data-k="sell">Продати ${(p.sell * S.qty).toFixed(p.sell < 1 ? 1 : 0).replace('.0', '')}🪙</button></div>`;
+      }
+      h += `</div>`;
+    } else h += `<div class="sm">Торгівля ще налаштовується.</div>`;
+  }
+  const kind = { store: 'store', granary: 'granary', armory: 'armory' }[b.type];
+  if (kind) {
+    const rs = Object.keys(STORAGE_OF).filter(r => STORAGE_OF[r] === kind);
+    h += `<div class="st-t">На складах:</div><div class="goods">${rs.map(r => `<span class="chip"><i>${RESOURCES[r].icon}</i><b>${Math.floor(g.stock[r] || 0)}</b></span>`).join('')}</div>`;
+  }
+  if (b.type !== 'keep' && b.type !== 'campfire') h += `<button class="btn sec danger" data-act="razing">🔨 Знести</button>`;
+  return h;
+}
+
+// ---------- щотиковий апдейт ----------
+export function update(game) {
+  if (!game) return;
+  if (S.game !== game) S.game = game;
+  if (game.over && !S.endShown) { S.wasOver = true; showEnd(game.over); }
+  if (game.over) S.wasOver = true;
+  // привид на дотик
+  if (S.preview) {
+    if (game.ui.mode === 'build') { render.hover.x = S.preview.hx; render.hover.y = S.preview.hy; render.hover.visible = true; }
+    else S.preview = null;
+  }
+  if (game.ui.mode === 'command' && !game.selection.length) game.ui.mode = 'none';
+  const now = performance.now();
+  if (now - S.lastTick < 200) return;
+  S.lastTick = now;
+  tick(game);
+}
+
+function tick(g) {
+  if (els.hud.classList.contains('hidden')) return;
+  // ресурси
+  for (const c of chipEls) { const v = Math.floor(g.stock[c.r] || 0); if (v !== c.v) { c.v = v; c.e.textContent = v; } }
+  // настрій
+  const pop = g.pop.popularity ?? 60, pr = Math.round(pop);
+  const face = pop < 25 ? '😡' : pop < 45 ? '😠' : pop < 60 ? '😐' : pop < 80 ? '🙂' : '😄';
+  setHTML(els.chipPop, `<i>${face}</i><b class="${pop < 40 ? 'neg' : pop >= 60 ? 'pos' : ''}">${pr}%</b>`, 'pop');
+  const idle = g.pop.idle || 0;
+  setHTML(els.chipPeas, `<i>🧑‍🌾</i><b>${g.pop.peasants}/${g.pop.housing}</b>${idle ? `<small title="Безробітні">💤${idle}</small>` : ''}`, 'peas');
+  // хвилі
+  const w = fn(ai, 'nextWaveInfo')?.(g);
+  const wave = w ? `<span class="${w.inSec < 30 ? 'warn' : ''}"><i>⚔️</i><b>${TX.fmtTime(w.inSec)}</b> <small>${w.factionName || ''}${w.count ? ' ×' + w.count : ''}</small></span>` : '<i>☮️</i><small>тихо</small>';
+  setHTML(els.chipWave, wave, 'wave');
+  // швидкість
+  els.speed.querySelectorAll('.sp').forEach(b => { const v = +b.dataset.v; b.classList.toggle('on', v === 0 ? g.paused : (!g.paused && g.speed === v)); });
+  // трекер цілей
+  const m = missions.getMission(g.mission?.id);
+  const prog = (m.progress ? m.progress(g) : []) || [];
+  if (!prog.length) setHTML(els.tracker, '', 'trk');
+  else setHTML(els.tracker, `<div class="th">🎯 ${m.name} ${S.trackerOpen ? '▾' : '▸'}</div>` + (S.trackerOpen ? prog.map(p => {
+    const f = Math.max(0, Math.min(1, p.cur / (p.max || 1)));
+    return `<div class="gl"><span>${p.label}</span><b>${Math.floor(p.cur)}/${p.max}</b><div class="bar ${f >= 1 ? 'done' : ''}"><i style="width:${f * 100}%"></i></div></div>`;
+  }).join('') : ''), 'trk');
+  // повідомлення
+  const recent = g.msgs.filter(x => g.t - x.t < 14).slice(-4);
+  setHTML(els.feed, recent.map(x => `<div class="msg ${x.kind || 'info'}" style="opacity:${Math.max(0.15, Math.min(1, (14 - (g.t - x.t)) / 5))}">${x.text}</div>`).join(''), 'feed');
+  // режими, панель знизу
+  refreshBuildList();
+  const bt = g.ui.buildType, bdef = bt && BUILDINGS[bt];
+  let mb = '';
+  if (g.ui.mode === 'build' && bdef) {
+    const touch = S.lastPtr !== 'mouse';
+    mb = `<span class="mi">${TX.BUILDING_ICONS[bt]} <b>${bdef.name}</b> ${costHTML(bdef.cost, g)}</span><span class="mh">${bdef.wall ? 'Веди пальцем по карті' : touch ? (S.preview ? 'Тапни ще раз у привиді' : 'Тапни на карті') : 'Клік — збудувати'}</span>` +
+      (S.preview ? `<button class="btn ok" data-act="confirm">✔ Поставити</button>` : '') + `<button class="btn sec cx" data-act="cancel">✕ Скасувати</button>`;
+  } else if (S.demolish) mb = `<span class="mi">🔨 <b>Знос</b></span><span class="mh">Тапни на свою будівлю</span><button class="btn sec cx" data-act="cancel">✕ Готово</button>`;
+  else if (g.selection.length) mb = `<span class="mi">⚔️ <b>Вибрано: ${g.selection.length}</b></span><span class="mh">Тап на землю — йти · на ворога — бити</span><button class="btn sec cx" data-act="cancel">✕ Скасувати</button>`;
+  setHTML(els.modebar, mb, 'mode');
+  els.modebar.classList.toggle('hidden', !mb);
+  const army = g.units.reduce((n, u) => n + (isMil(u) ? 1 : 0), 0);
+  const ab = $('#tool-army'); ab.querySelector('b').textContent = army ? army : ''; ab.classList.toggle('off', !army);
+  $('#tool-demo').classList.toggle('on', S.demolish);
+  // панель будівлі
+  if (S.selB) {
+    const b = world.getBuilding(g, S.selB);
+    if (!b || b.dead) closeInfo();
+    else { els.side.classList.remove('hidden'); setHTML(els.side, infoHTML(g, b), 'side'); }
+  }
+  // настрій (поповер)
+  if (!els.mood.classList.contains('hidden')) setHTML(els.mood, `<div class="st-t">Настрій: ${pr}%</div>` + moodHTML(g), 'moodp');
+  // відступи для панелей
+  const top = Math.ceil(els.topbar.getBoundingClientRect().bottom), bot = els.botcol.offsetHeight;
+  els.hud.style.setProperty('--top', top + 'px'); els.hud.style.setProperty('--bot', bot + 'px');
+}
