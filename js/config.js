@@ -36,8 +36,8 @@ export const STORAGE_CAP = { store: 1000, granary: 600, armory: 150 };
 // produces: {res, n, every(сек), from?: {res:n}, terrain?: T.* яку клітинку треба поруч/під}
 export const BUILDINGS = {
   // --- Хутір ---
-  keep:      { name: 'Хата Гетьмана', w: 3, h: 3, cost: {}, hp: 1500, workers: 0, category: null,
-               desc: 'Серце хутора. Втратиш — гра закінчиться. Тут навіть «гаряча лінія» працює усно.' },
+  keep:      { name: 'Ставка Главнокомандуючої', w: 3, h: 3, cost: {}, hp: 1500, workers: 0, category: null,
+               desc: 'Тут сидить Ксена Воїн і веде облік усього: від вил до відкатів (останніх — нуль). Втратиш Ставку — гра закінчиться.' },
   campfire:  { name: 'Ватра', w: 1, h: 1, cost: {}, hp: 200, workers: 0, category: null,
                desc: 'Тут збираються безробітні. Співають про електрику й про «вже працюємо».' },
   store:     { name: 'Склад', w: 2, h: 2, cost: { wood: 10 }, hp: 300, workers: 0, category: 'hutir',

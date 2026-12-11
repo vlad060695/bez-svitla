@@ -82,7 +82,9 @@ export function damageBuilding(game, b, dmg, attacker) {
   fx(game, { kind: 'death', x: cx, y: cy, dur: 1 });
   const def = BUILDINGS[b.type];
   if (def && def.wall) logThrottled(game, 'wall', 'Ворог пробиває оборону! «Ми вже працюємо!» — відповіла оборона.', 'bad', 12);
-  else if (b.type === 'keep') game.log('Хату Гетьмана зруйновано! Світла в кінці тунелю, на жаль, теж не стало.', 'bad');
+  else if (b.type === 'keep' && b.owner === 'enemy') game.log('«' + (b.data.name || 'Ворожа ставка') + '» зруйновано! ' + (b.data.fallMsg || 'Прапор упав, архів горить, ніхто не винен.'), 'good');
+  else if (b.type === 'keep') game.log('Ставку зруйновано! Світла в кінці тунелю, на жаль, теж не стало.', 'bad');
+  else if (b.owner === 'enemy' && b.type === 'tower') logThrottled(game, 'etower', 'Ворожу вежу зруйновано. Вона була «на ремонті» — тепер назавжди.', 'good', 8);
   else if (b.owner === 'player') game.log('Зруйновано: ' + (def ? def.name : b.type) + '.', 'bad');
   removeBuilding(game, b);
 }
@@ -246,6 +248,7 @@ function engageBuilding(game, u, b, dt) {
       dd.rp = 0.9;
       const a = adjacentTile(game, b, u.x, u.y, u.owner);
       if (a) unitcore.moveTo(game, u, a.x, a.y, { partial: true });
+      else unitcore.moveTo(game, u, Math.floor(b.x + b.w / 2), Math.floor(b.y + b.h / 2), { through: true, partial: true });
     }
   }
 }
@@ -279,6 +282,7 @@ function tickEnemy(game, u, dt, ctx) {
     if (u.blockedBy && u.blockedBy !== dd.raidB) hitBlocker(game, u);
     return;
   }
+  if (dd.guard) { tickGuard(game, u, dt, ctx); return; }
   const aggro = d.ranged ? d.range + 1 : 5;
   // ціль-юніт
   let t = dd.tid ? ctx.byId.get(dd.tid) : null;
@@ -327,6 +331,36 @@ function tickEnemy(game, u, dt, ctx) {
   }
 }
 
+// Гарнізон ворожої бази: стоїть біля поста u.data.guard = {x,y,r}, б'є тих, хто підійшов на r, і повертається.
+function tickGuard(game, u, dt, ctx) {
+  const d = UNITS[u.type], dd = u.data, g = dd.guard;
+  const px = g.x, py = g.y, r = g.r || 8;
+  let t = dd.tid ? ctx.byId.get(dd.tid) : null;
+  if (t && (t.dead || t.owner !== 'player' || Math.hypot(t.x - px, t.y - py) > r * 1.6)) { t = null; dd.tid = 0; }
+  dd.sc -= dt;
+  if (!t && dd.sc <= 0) {
+    dd.sc = 0.3 + Math.random() * 0.2;
+    let bs = Infinity;
+    for (const c of ctx.friends) {
+      const dp = Math.hypot(c.x - px, c.y - py);
+      if (dp > r) continue;
+      const s = Math.hypot(c.x - u.x, c.y - u.y) + (c.type === 'peasant' ? 3 : 0);
+      if (s < bs) { bs = s; t = c; }
+    }
+    if (t) dd.tid = t.id;
+  }
+  if (t) { engageUnit(game, u, t, dt); return; }
+  if (u.blockedBy && hitBlocker(game, u)) return;
+  // повернутись на пост
+  if (!u.path.length && Math.hypot(px - u.x, py - u.y) > 1.5) {
+    dd.np -= dt;
+    if (dd.np <= 0) {
+      dd.np = 1.2 + Math.random() * 0.5;
+      unitcore.moveTo(game, u, Math.floor(px + (Math.random() - 0.5) * 2), Math.floor(py + (Math.random() - 0.5) * 2), { through: true, partial: true });
+    }
+  }
+}
+
 // ---------------------------------------------------------------- військо гравця
 function tickSoldier(game, u, dt, ctx) {
   const d = UNITS[u.type], dd = u.data;
@@ -352,6 +386,7 @@ function tickSoldier(game, u, dt, ctx) {
     if (o.b) { tb = getBuilding(game, o.b); if (tb && (tb.dead || tb.owner === u.owner)) tb = null; }
     if (!tu && !tb) { dd.order = null; }
     else {
+      if (u.blockedBy && hitBlocker(game, u)) return;
       if (tu) engageUnit(game, u, tu, dt); else engageBuilding(game, u, tb, dt);
       return;
     }
@@ -375,6 +410,27 @@ function tickSoldier(game, u, dt, ctx) {
     }
   }
   if (t) { engageUnit(game, u, t, dt); return; }
+  // ворожі будівлі (низький пріоритет): вежі й ставка, стіни лише якщо впираємось
+  if (ctx.ebuild.length) {
+    let tb = dd.tb ? getBuilding(game, dd.tb) : null;
+    if (tb && (tb.dead || tb.owner !== 'enemy' || Math.hypot(tb.x + tb.w / 2 - hold.x, tb.y + tb.h / 2 - hold.y) > 18)) { tb = null; dd.tb = 0; }
+    if (!tb && (dd.sb = (dd.sb || 0) - dt) <= 0 && Math.hypot(hold.x - u.x, hold.y - u.y) < 10) {
+      dd.sb = 0.4 + Math.random() * 0.2;
+      let bs = Infinity;
+      for (const b of ctx.ebuild) {
+        const dist = unitcore.distToBuilding(u, b);
+        const wall = BUILDINGS[b.type].wall;
+        if (dist > (wall ? 1.8 : aggro)) continue;
+        const s = dist + (wall ? 50 : 0) - (b.type === 'tower' ? 3 : 0);
+        if (s < bs) { bs = s; tb = b; }
+      }
+      if (tb) dd.tb = tb.id;
+    }
+    if (tb) {
+      if (u.blockedBy && hitBlocker(game, u)) return;
+      engageBuilding(game, u, tb, dt); return;
+    }
+  }
   // повернутись на позицію
   if (!u.path.length && Math.hypot(hold.x - u.x, hold.y - u.y) > 1.2) {
     dd.rp -= dt;
@@ -386,17 +442,18 @@ function tickSoldier(game, u, dt, ctx) {
 }
 
 // ---------------------------------------------------------------- вежі
-function tickTowers(game, dt, enemies) {
+function tickTowers(game, dt, enemies, friends) {
   for (const b of game.buildings) {
-    if (b.owner !== 'player' || b.dead) continue;
+    if (b.dead || (b.owner !== 'player' && b.owner !== 'enemy')) continue;
     const sh = BUILDINGS[b.type].shoots;
     if (!sh) continue;
     b.data.cd = (b.data.cd || 0) - dt;
     if (b.data.cd > 0) continue;
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     let best = null, bs = sh.range * sh.range;
-    for (let i = 0; i < enemies.length; i++) {
-      const e = enemies[i];
+    const foes = b.owner === 'player' ? enemies : friends;
+    for (let i = 0; i < foes.length; i++) {
+      const e = foes[i];
       const dx = e.x - cx, dy = e.y - cy, s = dx * dx + dy * dy;
       if (s < bs) { bs = s; best = e; }
     }
@@ -404,21 +461,25 @@ function tickTowers(game, dt, enemies) {
     b.data.cd = sh.every;
     b.data.atkT = game.t;
     fx(game, { kind: 'arrow', x: cx, y: cy - 0.5, tx: best.x, ty: best.y, dur: 0.25 + Math.sqrt(bs) * 0.03 });
-    damageUnit(game, best, dmgRoll(sh.dmg), b);
+    damageUnit(game, best, dmgRoll(sh.dmg * (b.data.dmgMul || 1)), b);
   }
 }
 
 // ---------------------------------------------------------------- головний цикл
 export function update(game, dt) {
-  const ctx = { byId: new Map(), enemies: [], friends: [], pbuild: [] };
+  const ctx = { byId: new Map(), enemies: [], friends: [], pbuild: [], ebuild: [] };
   for (const u of game.units) {
     if (u.dead) continue;
     ctx.byId.set(u.id, u);
     if (u.owner === 'enemy') ctx.enemies.push(u); else if (u.owner === 'player') ctx.friends.push(u);
   }
-  for (const b of game.buildings) if (!b.dead && isTargetBuilding(b)) ctx.pbuild.push(b);
+  for (const b of game.buildings) {
+    if (b.dead) continue;
+    if (b.owner === 'enemy') ctx.ebuild.push(b);
+    else if (isTargetBuilding(b)) ctx.pbuild.push(b);
+  }
 
-  tickTowers(game, dt, ctx.enemies);
+  tickTowers(game, dt, ctx.enemies, ctx.friends);
 
   const list = game.units.slice();
   for (const u of list) {

@@ -2,7 +2,7 @@
 // Контракт: game.ai.waves (задає missions.js) = [{at, faction, units:{type:n}, side?}], game.ai.endless.
 import { UNITS, FACTIONS, RESOURCES } from './config.js';
 import * as unitcore from './unitcore.js';
-import { getBuilding, findNearest, isPassable } from './world.js';
+import { getBuilding, findNearest, isPassable, placeBuilding, T } from './world.js';
 
 const SIDE_DIR = {
   n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0],
@@ -160,6 +160,129 @@ function spawnWave(game, wave) {
   game.log(msgs[(Math.random() * msgs.length) | 0], 'bad');
 }
 
+// ---------- ворожі бази (наступальні місії) ----------
+// Створює укріплення: ставка («keep», owner 'enemy'), стіни з воротами у бік гравця, вежі, казарми, гарнізон.
+// spec: { x, y, faction, name, fallMsg, keepHpMul=2, wall:'wall'|'palisade', towers=4, towerDmgMul=1, barracks=2,
+//         guards:{type:n}, guardR=9, eliteHp=1, tag }
+// Повертає ворожу ставку (b.data: name, faction, spawn{x,y}, tag). НЕ змінює game.keepId.
+export function buildEnemyBase(game, spec) {
+  const { w, h, terrain, wood, ruins } = game.map;
+  const bx = spec.x, by = spec.y, wallT = spec.wall || 'palisade';
+  // напрямок до гравця (домінуюча вісь)
+  const dx = game.map.w / 2 - bx, dy = game.map.h / 2 - by;
+  const fx = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0, fy = fx ? 0 : Math.sign(dy);
+  // розчистити місцевість
+  const R = 9;
+  for (let y = by - R; y <= by + R; y++) for (let x = bx - R; x <= bx + R; x++) {
+    if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) continue;
+    const i = y * w + x;
+    terrain[i] = T.GRASS; wood[i] = 0;
+  }
+  if (ruins) for (let i = ruins.length - 1; i >= 0; i--) {
+    const r = ruins[i];
+    if (r.x + r.w > bx - R && r.x < bx + R + 1 && r.y + r.h > by - R && r.y < by + R + 1) ruins.splice(i, 1);
+  }
+  game.map.dirty = true;
+  const place = (type, x, y) => placeBuilding(game, type, x, y, 'enemy', true);
+  const keep = place('keep', bx - 1, by - 1);
+  if (!keep) return null;
+  const hpMul = spec.keepHpMul ?? 2;
+  keep.hp = keep.maxHp = Math.round(keep.maxHp * hpMul);
+  keep.data = { name: spec.name || 'Ворожа ставка', faction: spec.faction || 'orda', fallMsg: spec.fallMsg || '', tag: spec.tag || '',
+                spawn: { x: bx + fx * 10, y: by + fy * 10 } };
+  // стіни: квадратне кільце з воротами навпроти гравця
+  const gx = bx + fx * 7, gy = by + fy * 7;
+  for (let i = -7; i <= 7; i++) {
+    for (const [x, y] of [[bx + i, by - 7], [bx + i, by + 7], [bx - 7, by + i], [bx + 7, by + i]]) {
+      if (x === gx && y === gy) place('gate', x, y);
+      else place(wallT, x, y);
+    }
+  }
+  // вежі в кутах усередині + дві біля воріт
+  const nt = spec.towers ?? 4;
+  const tpos = [[bx - 6, by - 6], [bx + 5, by + 5], [bx + 5, by - 6], [bx - 6, by + 5]];
+  const px = fx ? 0 : 1, py = fx ? 1 : 0; // перпендикуляр
+  tpos.splice(0, 0, [gx + fx * 2 - 1 + px * 4, gy + fy * 2 - 1 + py * 4], [gx + fx * 2 - 1 - px * 4, gy + fy * 2 - 1 - py * 4]);
+  let placed = 0;
+  for (const [x, y] of tpos) {
+    if (placed >= nt) break;
+    const t = place('tower', x, y);
+    if (t) { t.data.dmgMul = spec.towerDmgMul || 1; placed++; }
+  }
+  const nb = spec.barracks ?? 2;
+  const bpos = [[bx + 3, by - 1], [bx - 5, by - 1], [bx - 1, by + 3], [bx - 1, by - 5]];
+  for (let i = 0; i < Math.min(nb, bpos.length); i++) place('barracks', bpos[i][0], bpos[i][1]);
+  // гарнізон
+  const r = spec.guardR || 9;
+  const post = { x: bx + 0.5, y: by + 0.5, r };
+  const used = new Set();
+  for (const [type, n] of Object.entries(spec.guards || {})) {
+    if (!UNITS[type]) continue;
+    for (let k = 0; k < n; k++) {
+      let sx = bx, sy = by + 2;
+      for (let tr = 0; tr < 40; tr++) {
+        const x = bx + Math.round((Math.random() - 0.5) * 11), y = by + Math.round((Math.random() - 0.5) * 11);
+        if (!used.has(x + ',' + y) && isPassable(game, x, y, 'enemy')) { sx = x; sy = y; break; }
+      }
+      used.add(sx + ',' + sy);
+      const u = unitcore.spawnUnit(game, type, sx, sy, 'enemy');
+      u.data.guard = { ...post };
+      u.data.faction = spec.faction;
+      u.data.baseTag = spec.tag || '';
+      if (spec.eliteHp && spec.eliteHp !== 1) u.hp = u.maxHp = Math.round(u.maxHp * spec.eliteHp);
+    }
+  }
+  return keep;
+}
+
+export const enemyKeeps = game => game.buildings.filter(b => b.owner === 'enemy' && b.type === 'keep' && !b.dead);
+
+// Рейди з ворожих баз: game.ai.baseRaids = { first, every, faction, units:{type:n}, grow=0, cap=14 }
+function baseRaids(game, a) {
+  const br = a.baseRaids;
+  if (!br) return;
+  const keeps = enemyKeeps(game);
+  if (!keeps.length) return;
+  if (a.baseRaidAt === undefined) { a.baseRaidAt = br.first ?? 240; a.baseRaidN = 0; }
+  if (game.t < a.baseRaidAt) return;
+  a.baseRaidAt = game.t + (br.every || 150);
+  const n = a.baseRaidN++;
+  // не накопичуємо рейди, якщо попередні ще живі
+  let alive = 0;
+  for (const u of game.units) if (u.owner === 'enemy' && u.data && u.data.baseRaid && !u.dead) alive++;
+  if (alive >= (br.cap || 14)) return;
+  for (const k of keeps) {
+    const f = FACTIONS[br.faction || k.data.faction] || FACTIONS.orda;
+    const id = ++a.waveSeq;
+    const w = { id, faction: br.faction || k.data.faction, name: f.name, total: 0, dead: 0, t: game.t };
+    const sp = k.data.spawn || { x: k.x, y: k.y };
+    const bu = (br.byFaction && br.byFaction[w.faction]) || br.units || {};
+    for (const [type, cnt] of Object.entries(bu)) {
+      if (!UNITS[type]) continue;
+      const c = cnt + Math.floor((br.grow || 0) * n);
+      for (let i = 0; i < c; i++) {
+        let px = sp.x, py = sp.y;
+        for (let tr = 0; tr < 20; tr++) {
+          const x = Math.max(1, Math.min(game.map.w - 2, Math.round(sp.x + (Math.random() - 0.5) * 6)));
+          const y = Math.max(1, Math.min(game.map.h - 2, Math.round(sp.y + (Math.random() - 0.5) * 6)));
+          if (isPassable(game, x, y, 'enemy')) { px = x; py = y; break; }
+        }
+        const u = unitcore.spawnUnit(game, type, px, py, 'enemy');
+        u.data.wave = id; u.data.faction = w.faction; u.data.baseRaid = 1;
+        w.total++;
+      }
+    }
+    a.active.push(w);
+    const msgs = BASE_RAID_MSGS[w.faction] || BASE_RAID_MSGS.orda;
+    game.log(msgs[(Math.random() * msgs.length) | 0].replace('{base}', k.data.name || 'База'), 'bad');
+  }
+}
+const BASE_RAID_MSGS = {
+  orda: ['З «{base}» виступив загін: «за три дні» тепер реально — вони вже вийшли.', '«{base}» вислала підкріплення. Марш у ногу — одну на всіх.'],
+  eu: ['З «{base}» вийшла делегація з лицарями. Регламент передбачає атаку по понеділках.', '«{base}» направила нагадування. Озброєне.'],
+  raiders: ['Зі «{base}» вискочили вершники: «Гей, є що взяти?».', '«{base}» вислала рейд. Хто не сховав — той не мав.'],
+};
+
 // ---------- мародери ----------
 function pickRaidTarget(game, u) {
   let b = findNearest(game, x => x.owner === 'player' && !x.dead && x.type === 'store', u.x, u.y);
@@ -247,6 +370,8 @@ export function update(game, dt) {
     a.pending = null; a.endlessN++;
     spawnWave(game, w);
   } else if (!a.pending && nw && nw.key === 'p') { /* pending створено в nextWave */ }
+
+  baseRaids(game, a);
 
   // мародери
   const list = game.units;
