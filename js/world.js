@@ -248,16 +248,70 @@ export function findNearest(game, pred, x, y) {
   return best;
 }
 
-// Найближча прохідна клітинка поруч із будівлею (куди підходити)
+// Зв'язні області прохідних клітинок (для власника), кеш до зміни карти.
+export function components(game, owner = 'player') {
+  const key = owner + ':' + (game.pathVersion || 0) + ':' + (game.map.dirty ? 'd' : '');
+  game._comp = game._comp || {};
+  const c = game._comp[owner];
+  if (c && c.key === key) return c.lab;
+  const { w, h } = game.map;
+  const lab = new Int32Array(w * h);
+  let n = 0;
+  const stack = [];
+  for (let i = 0; i < w * h; i++) {
+    if (lab[i] || !isPassable(game, i % w, (i / w) | 0, owner)) continue;
+    n++; lab[i] = n; stack.push(i);
+    while (stack.length) {
+      const k = stack.pop(), x = k % w, y = (k / w) | 0;
+      for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const j = ny * w + nx;
+        if (lab[j] || !isPassable(game, nx, ny, owner)) continue;
+        lab[j] = n; stack.push(j);
+      }
+    }
+  }
+  const size = new Int32Array(n + 1);
+  for (let i = 0; i < w * h; i++) size[lab[i]]++;
+  size[0] = 0;
+  game._comp[owner] = { key, lab, size };
+  return lab;
+}
+
+// Мітка області для точки (якщо точка в будівлі — найчастіша мітка сусідів)
+export function compAt(game, x, y, owner = 'player') {
+  const lab = components(game, owner), w = game.map.w;
+  x = Math.floor(x); y = Math.floor(y);
+  if (inBounds(game, x, y) && lab[y * w + x]) return lab[y * w + x];
+  const size = game._comp[owner].size;
+  for (let r = 1; r <= 6; r++) {
+    let best = 0;
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (!inBounds(game, nx, ny)) continue;
+      const l = lab[ny * w + nx];
+      if (l && size[l] > size[best]) best = l;
+    }
+    if (best) return best;
+  }
+  return 0;
+}
+
+// Найближча прохідна клітинка поруч із будівлею (куди підходити), досяжна з (fromX, fromY)
 export function adjacentTile(game, b, fromX, fromY, owner = 'player') {
-  let best = null, bd = Infinity;
+  const lab = components(game, owner), w = game.map.w;
+  const want = compAt(game, fromX, fromY, owner);
+  let best = null, bd = Infinity, any = null, ad = Infinity;
   for (let y = b.y - 1; y <= b.y + b.h; y++) for (let x = b.x - 1; x <= b.x + b.w; x++) {
     const edge = x === b.x - 1 || x === b.x + b.w || y === b.y - 1 || y === b.y + b.h;
     if (!edge || !isPassable(game, x, y, owner)) continue;
     const d = Math.hypot(x - fromX, y - fromY);
+    if (d < ad) { ad = d; any = { x, y }; }
+    if (want && lab[y * w + x] !== want) continue;
     if (d < bd) { bd = d; best = { x, y }; }
   }
-  return best;
+  return best || (want ? null : any);
 }
 
 // Склад, куди нести ресурс
@@ -269,11 +323,13 @@ export function storageFor(game, res, x, y) {
 // Найближча клітинка лісу з деревом
 export function nearestForest(game, x, y, radius = 14) {
   const { w, h, terrain, wood } = game.map;
+  const lab = components(game, 'player'), want = compAt(game, x, y, 'player');
   let best = null, bd = Infinity;
   for (let yy = Math.max(0, y - radius); yy <= Math.min(h - 1, y + radius); yy++)
     for (let xx = Math.max(0, x - radius); xx <= Math.min(w - 1, x + radius); xx++) {
       const i = yy * w + xx;
       if (terrain[i] !== T.FOREST || wood[i] <= 0) continue;
+      if (want && lab[i] !== want) continue;
       const d = Math.hypot(xx - x, yy - y);
       if (d < bd) { bd = d; best = { x: xx, y: yy }; }
     }
@@ -285,7 +341,7 @@ export function chopWood(game, x, y, n) {
   const i = y * game.map.w + x;
   const take = Math.min(n, game.map.wood[i]);
   game.map.wood[i] -= take;
-  if (game.map.wood[i] <= 0) { game.map.terrain[i] = T.GRASS; game.map.dirty = true; }
+  if (game.map.wood[i] <= 0) { game.map.terrain[i] = T.GRASS; game.map.dirty = true; game.pathVersion = (game.pathVersion || 0) + 1; }
   return take;
 }
 
