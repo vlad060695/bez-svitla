@@ -1,10 +1,13 @@
-# systemd --user сервіс. Найнижчий пріоритет, щоб ніяк не заважати фермі телефонів.
+# Системний сервіс. Найнижчий пріоритет, щоб ніяк не заважати фермі телефонів.
+# Встановлення: /etc/systemd/system/bez-svitla-sync.service (User = власник ~/bez-svitla-sync)
 [Unit]
 Description=Bez Svitla save sync (tiny, low priority)
 After=network.target
 
 [Service]
-ExecStart=/usr/bin/python3 %h/bez-svitla-sync/sync_server.py
+User=vlads
+ExecStart=/usr/bin/python3 /home/vlads/bez-svitla-sync/sync_server.py
+Environment=BEZ_SYNC_DIR=/home/vlads/bez-svitla-sync/data
 Restart=on-failure
 RestartSec=10
 Nice=19
@@ -13,6 +16,9 @@ CPUQuota=10%
 IOWeight=10
 MemoryMax=80M
 TasksMax=32
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/home/vlads/bez-svitla-sync/data
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target
