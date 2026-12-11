@@ -54,7 +54,12 @@ export function stop(u) { u.path = []; }
 
 // Рух усіх юнітів. Викликається ядром перед системами.
 export function update(game, dt) {
+  game._unstuckT = (game._unstuckT || 0) + dt;
+  const checkStuck = game._unstuckT > 0.5;
+  if (checkStuck) game._unstuckT = 0;
   for (const u of game.units) {
+    u.moving = false;
+    if (checkStuck && !u.hidden && !isPassable(game, Math.floor(u.x), Math.floor(u.y), u.owner)) unstick(game, u);
     if (u.dead || !u.path.length) continue;
     const n = u.path[0];
     // наступна клітинка стала непрохідною?
@@ -93,6 +98,25 @@ export function update(game, dt) {
         if (isPassable(game, Math.floor(a.x - nx), Math.floor(a.y - ny), a.owner)) { a.x -= nx; a.y -= ny; }
         if (isPassable(game, Math.floor(b.x + nx), Math.floor(b.y + ny), b.owner)) { b.x += nx; b.y += ny; }
       }
+    }
+  }
+}
+
+// Юніт опинився всередині будівлі (її поставили на нього) — виштовхнути на найближчу вільну клітинку,
+// з якої є вихід (хоча б 2 прохідні сусіди).
+function unstick(game, u) {
+  const ux = Math.floor(u.x), uy = Math.floor(u.y);
+  for (let r = 1; r <= 8; r++) {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+      const x = ux + dx, y = uy + dy;
+      if (!isPassable(game, x, y, u.owner)) continue;
+      let n = 0;
+      for (const [ax, ay] of [[1,0],[-1,0],[0,1],[0,-1]]) if (isPassable(game, x + ax, y + ay, u.owner)) n++;
+      if (n < 2) continue;
+      u.x = x + 0.5; u.y = y + 0.5;
+      if (u.goal) moveTo(game, u, u.goal.x, u.goal.y, { partial: true }); else u.path = [];
+      return;
     }
   }
 }

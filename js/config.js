@@ -31,6 +31,8 @@ export const START_STOCK = {
 };
 
 // ================= ECONOMY =================
+// Місткість: на кожну будівлю цього виду (сума всіх ресурсів, що там зберігаються)
+export const STORAGE_CAP = { store: 1000, granary: 600, armory: 150 };
 // produces: {res, n, every(сек), from?: {res:n}, terrain?: T.* яку клітинку треба поруч/під}
 export const BUILDINGS = {
   // --- Хутір ---
@@ -45,7 +47,7 @@ export const BUILDINGS = {
   hata:      { name: 'Хата', w: 2, h: 2, cost: { wood: 8 }, hp: 200, workers: 0, category: 'hutir',
                housing: 8, desc: '+8 місць для селян. Вайфаю немає.' },
   woodcutter:{ name: 'Лісоруб', w: 1, h: 1, cost: { wood: 3 }, hp: 150, workers: 1, category: 'hutir',
-               gather: { res: 'wood', terrain: 'forest', n: 4, work: 5 },
+               gather: { res: 'wood', terrain: 'forest', n: 6, work: 4 },
                desc: 'Рубає ліс. Бензопили немає — є характер.' },
   quarry:    { name: 'Каменоломня', w: 2, h: 2, cost: { wood: 20 }, hp: 250, workers: 2, category: 'hutir',
                needsTerrain: 'rock', produces: { res: 'stone', n: 4, every: 12 },
