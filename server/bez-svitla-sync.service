@@ -1,0 +1,18 @@
+# systemd --user сервіс. Найнижчий пріоритет, щоб ніяк не заважати фермі телефонів.
+[Unit]
+Description=Bez Svitla save sync (tiny, low priority)
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/bez-svitla-sync/sync_server.py
+Restart=on-failure
+RestartSec=10
+Nice=19
+CPUWeight=5
+CPUQuota=10%
+IOWeight=10
+MemoryMax=80M
+TasksMax=32
+
+[Install]
+WantedBy=default.target

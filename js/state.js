@@ -63,7 +63,7 @@ export function persistStorage() { try { navigator.storage && navigator.storage.
 // Експорт/імпорт усіх даних гри (збереження, прогрес кампанії, налаштування) — щоб перенести між пристроями
 export function exportAll() {
   const out = { v: 1, app: 'bez-svitla', at: Date.now(), name: playerName(), keys: {} };
-  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('bez_svitla')) out.keys[k] = localStorage.getItem(k); } } catch (e) {}
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('bez_svitla') && !k.endsWith('_sync_last')) out.keys[k] = localStorage.getItem(k); } } catch (e) {}
   return JSON.stringify(out);
 }
 export function importAll(text) {

@@ -10,6 +10,7 @@ import * as ai from './ai.js';
 import * as missions from './missions.js';
 import * as events from './events.js';
 import * as ui from './ui.js';
+import * as sync from './sync.js';
 import { getBuilding } from './world.js';
 
 let game = null;
@@ -79,7 +80,7 @@ function frame(now) {
     let n = 0;
     while (acc >= STEP && n++ < 20) { simulate(STEP); acc -= STEP; }
     autosaveT += real;
-    if (autosaveT > 30) { autosaveT = 0; api.save(); }
+    if (autosaveT > 30) { autosaveT = 0; api.save(); sync.autoUpload(); }
   }
   if (game) render.draw(game);
   ui.update(game);
@@ -90,6 +91,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const canvas = document.getElementById('view');
   render.init(canvas);
   input.init(canvas, () => game);
+  if (sync.takeUrlParam()) setTimeout(() => ui.toast('☁️ Сервер синхронізації запам\'ятано. Так!'), 800);
   ui.init(api);
   state.persistStorage();
   // для налагодження в консолі
@@ -99,4 +101,4 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 
 // зберегти при згортанні (iPad)
-document.addEventListener('visibilitychange', () => { if (document.hidden && game && !game.over) api.save(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && game && !game.over) { api.save(); sync.autoUpload(true); } });

@@ -1,4 +1,5 @@
 import * as SV from './state.js';
+import * as SY from './sync.js';
 import { DIFFS, getDifficulty, setDifficulty } from './config.js';
 // HUD, меню, панелі, наказі військові. Усе в DOM усередині #ui; тексти українською.
 import { BUILDINGS, BUILD_CATEGORIES, RESOURCES, STORAGE_OF, UNITS, TAX_LEVELS, RATIONS } from './config.js';
@@ -259,7 +260,7 @@ function showMenu() {
       <button class="btn big" data-act="campaign">🏰 ${TX.MENU_BUTTONS.campaign}</button>
       ${hasSave ? `<button class="btn big" data-act="continue">▶️ ${TX.MENU_BUTTONS.cont}</button>` : ''}
       <button class="btn big sec" data-act="free">🌾 ${TX.MENU_BUTTONS.free}</button>
-      ${hasAnySave() ? `<button class="btn sec" data-act="saves">📂 Збереження</button>` : ''}
+      ${hasAnySave() || SY.syncUrl() ? `<button class="btn sec" data-act="saves">📂 Збереження</button>` : ''}
       <div class="row2"><button class="btn sec" data-act="prologue">📜 Передісторія</button>
       <button class="btn sec" data-act="help">❓ ${TX.MENU_BUTTONS.help}</button></div>
       <div class="row2"><button class="btn sec" data-act="diff">⚖️ Складність: ${DIFFS[getDifficulty()].name}</button>
@@ -356,7 +357,40 @@ function showSaves() {
     <div class="slots">${rows}</div>
     <div class="row2"><button class="btn sec" data-act="export">📤 Перенести на інший пристрій</button>
       <button class="btn sec" data-act="import">📥 Відкрити файл збереження</button></div>
+    <div class="cloud">${SY.syncUrl() ? `<div class="cloud-h">☁️ Домашній сервер <small id="cloud-st">перевіряю…</small></div>
+      <div class="row2"><button class="btn sec" data-act="sync-up">⬆️ Відправити на сервер</button>
+      <button class="btn sec" data-act="sync-down">⬇️ Забрати з сервера</button></div>
+      <button class="btn sm sec" data-act="sync-cfg">⚙️ Адреса сервера</button>`
+      : `<button class="btn sm sec" data-act="sync-cfg">☁️ Підключити домашній сервер</button>`}</div>
     <div class="btns"><button class="btn big" data-act="${inGame ? 'pause' : 'menu'}">← Назад</button></div></div>`, 'dim');
+  if (SY.syncUrl()) refreshCloud();
+}
+async function refreshCloud() {
+  const el = () => document.getElementById('cloud-st');
+  try {
+    const i = await SY.serverInfo();
+    if (el()) el().textContent = i ? 'там збереження ' + fmtAgo(i.at) + (i.name ? ' · ' + i.name : '') : 'там поки порожньо';
+  } catch (e) { if (el()) el().textContent = 'недоступний (Tailscale вимкнено?)'; }
+}
+async function syncUp() {
+  if (S.game && !S.game.over) S.api.save();
+  toast('Відправляю на сервер…');
+  try { await SY.upload(); toast('☁️ Збереження на сервері! Потужно.'); refreshCloud(); }
+  catch (e) { toast(e.message, 'warn'); }
+}
+async function syncDown() {
+  let i;
+  try { i = await SY.serverInfo(); } catch (e) { return toast(e.message, 'warn'); }
+  if (!i) return toast('На сервері ще немає збережень', 'warn');
+  if (!confirm('Забрати збереження з сервера (' + fmtAgo(i.at) + ')? Збереження на цьому пристрої буде замінено.')) return;
+  try { const r = await SY.download(); toast('⬇️ Забрано! Записів: ' + r.n + '. Елкі-палкі, працює.'); showSaves(); }
+  catch (e) { toast(e.message, 'warn'); }
+}
+function syncCfg() {
+  const u = prompt('Адреса домашнього сервера (https://…). Порожньо — відключити.', SY.syncUrl());
+  if (u == null) return;
+  try { SY.setSyncUrl(u); toast(u.trim() ? '☁️ Сервер підключено' : 'Сервер відключено'); } catch (e) { toast(e.message, 'warn'); }
+  showSaves();
 }
 
 async function exportSaves() {
@@ -481,6 +515,9 @@ function onClick(e) {
     case 'set-name': askName(); return showSaves();
     case 'export': return exportSaves();
     case 'import': return importSaves();
+    case 'sync-up': return syncUp();
+    case 'sync-down': return syncDown();
+    case 'sync-cfg': return syncCfg();
     case 'mission': return S.api.startMission(t.dataset.id);
     case 'retry': return S.api.startMission(t.dataset.id);
     case 'start': { closeOverlay(); if (g) { g.paused = false; S.pausedBy = false; } return; }

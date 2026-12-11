@@ -226,6 +226,8 @@ b { font-weight:700; }
 .slot-b { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
 .btn.sm { min-height:44px; padding:0 12px; font-size:14px; }
 .saves .row2 { margin-top:6px; }
+.saves .cloud { margin-top:10px; padding-top:8px; border-top:1px dashed rgba(255,255,255,.18); display:flex; flex-direction:column; gap:6px; align-items:flex-start; }
+.saves .cloud .row2 { width:100%; margin-top:0; } .saves .cloud-h small { opacity:.7; margin-left:6px; }
 
 /* ===== перемикач швидкості (лише телефон) і кнопка «Будувати» ===== */
 .sp-cyc, #fabs, .ph-only { display:none !important; }
