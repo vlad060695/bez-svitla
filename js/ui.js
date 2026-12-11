@@ -10,16 +10,20 @@ import * as ai from './ai.js';
 import * as missions from './missions.js';
 import * as TX from './text.js';
 import * as events from './events.js';
+import * as story from './story.js';
 
 const SAVE_KEY = 'bez_svitla_save_v1';
 const PROG_KEY = 'bez_svitla_prog_v1';
+const PRO_KEY = 'bez_svitla_prologue_v1';
+const SEEN_KEY = 'bez_svitla_seen_v1';
+const HERO = 'Жинка Главнокомандуюча — Ксена Воїн';
 const $ = s => document.querySelector(s);
 const fn = (mod, name) => (typeof mod[name] === 'function' ? mod[name] : null);
 
 const S = {
   api: null, game: null, tab: 'hutir', demolish: false, preview: null, lastPtr: 'mouse', paintLast: null,
   overlay: null, pausedBy: false, endShown: false, lastTick: 0, qty: 10, htmlCache: {}, hintShown: false,
-  trackerOpen: true, selB: null, paintWarn: 0,
+  trackerOpen: true, selB: null, paintWarn: 0, sd: null, sdP: null, stopBg: null,
 };
 let els = {};
 const bcardRefs = [];
@@ -27,6 +31,8 @@ let chipEls = [];
 
 // ---------- прогрес кампанії ----------
 function getProg() { try { return JSON.parse(localStorage.getItem(PROG_KEY)) || { done: {} }; } catch (e) { return { done: {} }; } }
+function seenStory(id) { try { return !!(JSON.parse(localStorage.getItem(SEEN_KEY)) || {})[id]; } catch (e) { return false; } }
+function markSeen(id) { try { const o = JSON.parse(localStorage.getItem(SEEN_KEY)) || {}; o[id] = 1; localStorage.setItem(SEEN_KEY, JSON.stringify(o)); } catch (e) {} }
 function setDone(id) { const p = getProg(); p.done[id] = true; try { localStorage.setItem(PROG_KEY, JSON.stringify(p)); } catch (e) {} }
 const campaign = () => missions.MISSIONS.filter(m => !m.free);
 function unlocked(idx) { if (idx === 0) return true; return !!getProg().done[campaign()[idx - 1].id]; }
@@ -126,8 +132,8 @@ export function init(api) {
         <div id="res" class="chips"></div>
         <div id="stat" class="chips">
           <span id="chip-pop" class="chip btn-chip" data-act="mood" title="Настрій: тапни, щоб побачити причини"></span>
-          <span id="chip-peas" class="chip"></span>
-          <span id="chip-wave" class="chip"></span>
+          <span id="chip-peas" class="chip" title="Селяни / місця"></span>
+          <span id="chip-wave" class="chip" title="Наступна хвиля ворогів"></span>
         </div>
         <div id="speed">
           <button class="ibtn sp" data-act="speed" data-v="0">⏸</button>
@@ -140,6 +146,7 @@ export function init(api) {
       <div id="feed"></div>
     </div>
     <div id="mood-pop" class="popover hidden"></div>
+    <div id="bag" class="popover hidden"></div>
     <div id="side" class="panel hidden"></div>
     <div id="botcol">
       <div id="modebar" class="hidden"></div>
@@ -154,14 +161,17 @@ export function init(api) {
   els = { hud: $('#hud'), res: $('#res'), chipPop: $('#chip-pop'), chipPeas: $('#chip-peas'), chipWave: $('#chip-wave'),
     tracker: $('#tracker'), feed: $('#feed'), mood: $('#mood-pop'), side: $('#side'), modebar: $('#modebar'),
     tabs: $('#tabs'), tools: $('#tools'), blist: $('#blist'), toasts: $('#toasts'), overlay: $('#overlay'),
-    topbar: $('#topbar'), botcol: $('#botcol'), speed: $('#speed') };
+    bag: $('#bag'), topbar: $('#topbar'), botcol: $('#botcol'), speed: $('#speed') };
 
-  // ресурси
+  // ресурси: головні в рядку, решта — у шухляді 🎒
   const mk = (r) => `<span class="chip" title="${RESOURCES[r].name}"><i>${RESOURCES[r].icon}</i><b data-v="${r}">0</b></span>`;
-  const grp = (title, rs) => `<span class="chip grp" title="${title}">${rs.map(r => `<i>${RESOURCES[r].icon}</i><b data-v="${r}">0</b>`).join('')}</span>`;
-  els.res.innerHTML = ['wood', 'stone', 'wheat', 'flour', 'samohon', 'hrechka'].map(mk).join('') +
-    grp('Їжа: хліб, картопля, сало', ['bread', 'potato', 'salo']) + grp('Зброя: вила, луки, шаблі', ['pitchfork', 'bow', 'sabre']);
-  chipEls = [...els.res.querySelectorAll('[data-v]')].map(e => ({ e, r: e.dataset.v, v: -1 }));
+  const rows = rs => rs.map(r => `<span class="chip wide" title="${RESOURCES[r].name}"><i>${RESOURCES[r].icon}</i><b data-v="${r}">0</b><small>${RESOURCES[r].name}</small></span>`).join('');
+  els.res.innerHTML = ['wood', 'stone', 'wheat', 'hrechka'].map(mk).join('') +
+    `<span class="chip" title="Їжа разом: хліб, картопля, сало"><i>🍞</i><b data-v="food">0</b></span>` +
+    `<button class="ibtn bagbtn" data-act="bag" title="Решта запасів">🎒</button>`;
+  els.bag.innerHTML = `<div class="st-t">🎒 Запаси</div><div class="bagrows">${rows(['flour', 'bread', 'potato', 'salo', 'samohon'])}</div>
+    <div class="st-t">Зброя</div><div class="bagrows">${rows(['pitchfork', 'bow', 'sabre'])}</div>`;
+  chipEls = [...root.querySelectorAll('#res [data-v], #bag [data-v]')].map(e => ({ e, r: e.dataset.v, v: -1 }));
 
   // вкладки будівництва
   els.tabs.innerHTML = BUILD_CATEGORIES.map(c => `<button class="tab" data-act="tab" data-id="${c.id}">${c.name}</button>`).join('');
@@ -178,7 +188,8 @@ export function init(api) {
   window.addEventListener('pointerdown', e => { S.lastPtr = e.pointerType || 'mouse'; }, true);
   window.addEventListener('keydown', onKey);
   // тап по карті закриває випливаюче вікно настрою
-  $('#view').addEventListener('pointerdown', () => els.mood.classList.add('hidden'));
+  $('#view').addEventListener('pointerdown', () => { els.mood.classList.add('hidden'); els.bag.classList.add('hidden'); });
+  S.sdP = import('./storydata.js').then(m => { S.sd = m; return m; }).catch(() => null);
   events.setDialogHandler(showDialog, showQuote);
   setAppleIcon();
   showMenu();
@@ -200,11 +211,13 @@ function setAppleIcon() {
 
 // ---------- екрани / оверлей ----------
 function showOverlay(html, cls = '') {
+  if (S.stopBg) { S.stopBg(); S.stopBg = null; }
   els.overlay.className = cls; els.overlay.innerHTML = html; S.overlay = cls || 'card';
   const g = S.game;
   if (g && !S.pausedBy && !g.paused) { g.paused = true; S.pausedBy = true; }
 }
 function closeOverlay() {
+  if (S.stopBg) { S.stopBg(); S.stopBg = null; }
   els.overlay.className = 'hidden'; els.overlay.innerHTML = ''; S.overlay = null;
   if (S.game && S.pausedBy) { S.game.paused = false; }
   S.pausedBy = false;
@@ -213,28 +226,64 @@ function closeOverlay() {
 function showMenu() {
   const hasSave = S.api.hasSave();
   els.hud.classList.add('hidden');
-  showOverlay(`<div class="menu">
+  showOverlay(`<canvas class="bgc"></canvas><div class="menu">
     <div class="logo">БЕЗ <span>СВІТЛА</span></div>
+    <div class="tape"></div>
     <div class="sub">${TX.pick(TX.SUBTITLES)}</div>
+    <div class="hero-tag">👩‍✈️ ${HERO}</div>
     <div class="menubtns">
       <button class="btn big" data-act="campaign">🏰 ${TX.MENU_BUTTONS.campaign}</button>
       ${hasSave ? `<button class="btn big" data-act="continue">▶️ ${TX.MENU_BUTTONS.cont}</button>` : ''}
       <button class="btn big sec" data-act="free">🌾 ${TX.MENU_BUTTONS.free}</button>
-      <button class="btn big sec" data-act="help">❓ ${TX.MENU_BUTTONS.help}</button>
+      <div class="row2"><button class="btn sec" data-act="prologue">📜 Передісторія</button>
+      <button class="btn sec" data-act="help">❓ ${TX.MENU_BUTTONS.help}</button></div>
     </div>
     <div class="tip">💡 ${TX.pick(TX.TIPS)}</div>
   </div>`, 'menuwrap');
+  const cv = els.overlay.querySelector('.bgc');
+  if (cv) { try { S.stopBg = story.backdrop(cv); } catch (e) {} }
+}
+
+async function playPrologue(after) {
+  const sd = await S.sdP;
+  const slides = sd && Array.isArray(sd.PROLOGUE) ? sd.PROLOGUE : null;
+  if (!slides || !slides.length) { toast('Передісторія ще пишеться. Слава героям, що її пишуть.', 'warn'); if (after) after(); return; }
+  story.play(slides, after);
+}
+
+async function openCampaign() {
+  let seen = false; try { seen = !!localStorage.getItem(PRO_KEY); } catch (e) {}
+  const sd = await S.sdP;
+  if (!seen && sd && Array.isArray(sd.PROLOGUE) && sd.PROLOGUE.length) {
+    try { localStorage.setItem(PRO_KEY, '1'); } catch (e) {}
+    story.play(sd.PROLOGUE, showCampaign);
+  } else showCampaign();
 }
 
 function showCampaign() {
-  const prog = getProg();
-  const list = campaign().map((m, i) => {
-    const ok = unlocked(i), done = prog.done[m.id];
-    return `<button class="mrow ${ok ? '' : 'locked'}" ${ok ? '' : 'disabled'} data-act="mission" data-id="${m.id}">
+  const prog = getProg(), all = campaign();
+  let cur = all.findIndex((m, i) => unlocked(i) && !prog.done[m.id]);
+  const card = (m) => {
+    const i = all.indexOf(m), ok = unlocked(i), done = prog.done[m.id];
+    return `<button class="mcard ${ok ? '' : 'locked'} ${done ? 'done' : ''} ${i === cur ? 'cur' : ''}" ${ok ? '' : 'disabled'} data-act="mission" data-id="${m.id}">
       <span class="mnum">${done ? '✅' : ok ? i + 1 : '🔒'}</span>
-      <span class="mtxt"><b>${m.name}</b><small>${ok ? m.goalText : 'Спершу заверши попередню місію.'}</small></span></button>`;
-  }).join('');
-  showOverlay(`<div class="card wide"><h2>Кампанія</h2><div class="mlist">${list}</div>
+      <span class="mtxt"><b>${m.name}</b>${m.city ? `<em>📍 ${m.city}</em>` : ''}<small>${ok ? m.goalText : 'Спершу заверши попередню місію.'}</small></span></button>`;
+  };
+  const chs = S.sd && Array.isArray(S.sd.CHAPTERS) && S.sd.CHAPTERS.length ? S.sd.CHAPTERS : null;
+  let body = '';
+  if (chs) {
+    const used = new Set();
+    chs.forEach((ch, n) => {
+      const ms = (ch.missions || []).map(id => all.find(m => m.id === id)).filter(Boolean);
+      if (!ms.length) return;
+      ms.forEach(m => used.add(m.id));
+      const d = ms.filter(m => prog.done[m.id]).length;
+      body += `<div class="chap"><div class="chn">Розділ ${n + 1} · ${d}/${ms.length}</div><h3>${ch.name || ''}</h3>${ch.subtitle ? `<p>${ch.subtitle}</p>` : ''}</div><div class="mgrid">${ms.map(card).join('')}</div>`;
+    });
+    const rest = all.filter(m => !used.has(m.id));
+    if (rest.length) body += `<div class="chap"><h3>Інше</h3></div><div class="mgrid">${rest.map(card).join('')}</div>`;
+  } else body = `<div class="mgrid">${all.map(card).join('')}</div>`;
+  showOverlay(`<div class="card wide camp"><h2>Кампанія</h2><div class="hero-tag">👩‍✈️ ${HERO}</div><div class="mscroll">${body}</div>
     <div class="btns"><button class="btn sec" data-act="menu">← Назад</button></div></div>`, 'dim');
 }
 
@@ -253,23 +302,28 @@ function showPause() {
 
 function showIntro(g) {
   const m = missions.getMission(g.mission?.id);
-  showOverlay(`<div class="card wide"><div class="kicker">${m.free ? 'Вільна гра' : 'Місія'}</div><h2>${m.name}</h2>
+  showOverlay(`<div class="card wide"><div class="kicker">${m.free ? 'Вільна гра' : 'Місія'}</div><h2>${m.name}</h2>${m.city ? `<div class="city-tag">📍 ${m.city}</div>` : ''}
     <p class="story">${m.intro.replace(/\n\n?/g, '<br><br>')}</p>
     <div class="goal">🎯 <b>Мета:</b> ${m.goalText}</div>
     <div class="tip">💡 ${TX.pick(TX.TIPS)}</div>
     <div class="btns"><button class="btn big" data-act="start">Поїхали!</button></div></div>`, 'dim');
 }
 
-function showEnd(result) {
+function showEnd(result, afterOutro) {
   const g = S.game; if (!g) return;
   S.endShown = true;
   const m = missions.getMission(g.mission?.id);
   const idx = campaign().findIndex(x => x.id === m.id);
   const next = result === 'win' ? campaign()[idx + 1] : null;
+  const first = !getProg().done[m.id];
   if (result === 'win' && idx >= 0) setDone(m.id);
+  if (result === 'win' && !afterOutro && first && Array.isArray(m.outro) && m.outro.length) {
+    story.play(m.outro, () => { if (S.game === g) showEnd(result, true); });
+    return;
+  }
   const stats = `⏱ ${TX.fmtTime(g.t)} · 🧑‍🌾 ${g.pop.peasants} · 🪙 ${Math.floor(g.stock.hrechka || 0)}`;
   const body = result === 'win'
-    ? `<h2 class="win">🏆 Перемога!</h2><p class="story">${TX.pick(TX.WIN_LINES)}</p>${next ? `<p class="goal">Відкрито: «${next.name}»</p>` : (idx >= 0 ? '<p class="goal">Кампанію пройдено: від Житомира до Одеси. Світла все ще немає, але ви — справжні легенди (і Корольов пишається).</p>' : '')}`
+    ? `<h2 class="win">🏆 Перемога!</h2><p class="story">${TX.pick(TX.WIN_LINES)}</p>${next ? `<p class="goal">Відкрито: «${next.name}»</p>` : (idx >= 0 ? `<p class="goal">Кампанію пройдено. ${HERO} довела: світла ще немає, зате є гречка, вила і характер (і Корольов пишається).</p>` : '')}`
     : `<h2 class="lose">💀 Поразка</h2><p class="story">${TX.pick(TX.LOSE_LINES)}</p>`;
   showOverlay(`<div class="card"><div class="kicker">${m.name}</div>${body}<div class="stats">${stats}</div>
     <div class="btns col">
@@ -286,11 +340,18 @@ export function onGameStart(game) {
   S.tab = 'hutir'; S.htmlCache = {};
   game.ui = game.ui || { mode: 'none', buildType: null };
   game.ui.mode = 'none'; game.ui.buildType = null; game.ui.selB = null; game.selection = [];
+  if (S.stopBg) { S.stopBg(); S.stopBg = null; }
   els.overlay.className = 'hidden'; els.overlay.innerHTML = ''; S.overlay = null;
   els.hud.classList.remove('hidden'); els.mood.classList.add('hidden');
   renderBuildList();
-  if (game.t < 1 && !game.over) { game.paused = true; showIntro(game); S.pausedBy = true; }
-  else game.paused = false;
+  if (game.t < 1 && !game.over) {
+    game.paused = true; S.pausedBy = true;
+    const m = missions.getMission(game.mission?.id);
+    const sl = m && !m.free && Array.isArray(m.story) && m.story.length && !seenStory(m.id) ? m.story : null;
+    if (sl) { markSeen(m.id); story.play(sl, () => { if (S.game === game && !S.overlay) showIntro(game); }); }
+    else showIntro(game);
+    S.pausedBy = true;
+  } else game.paused = false;
   game.log(TX.pick(TX.FLAVOR), 'info');
 }
 export function onQuit() {
@@ -307,7 +368,9 @@ function onClick(e) {
   if (!t || t.disabled) return;
   const a = t.dataset.act, g = S.game;
   switch (a) {
-    case 'campaign': return showCampaign();
+    case 'campaign': return openCampaign();
+    case 'prologue': return playPrologue();
+    case 'bag': els.mood.classList.add('hidden'); els.bag.classList.toggle('hidden'); return;
     case 'menu': return showMenu();
     case 'help': return showHelp();
     case 'free': return S.api.startMission('free');
@@ -324,7 +387,7 @@ function onClick(e) {
   switch (a) {
     case 'speed': { const v = +t.dataset.v; if (v === 0) g.paused = true; else { g.paused = false; g.speed = v; } return; }
     case 'tracker': S.trackerOpen = !S.trackerOpen; return;
-    case 'mood': els.mood.classList.toggle('hidden'); return;
+    case 'mood': els.bag.classList.add('hidden'); els.mood.classList.toggle('hidden'); return;
     case 'tab': S.tab = t.dataset.id; return renderBuildList();
     case 'build': return pickBuild(t.dataset.id);
     case 'demolish': return toggleDemolish();
@@ -342,9 +405,9 @@ function onClick(e) {
 }
 
 function onKey(e) {
-  const g = S.game; if (!g) return;
+  const g = S.game; if (!g || story.isPlaying()) return;
   if (S.dlg) { if (e.key === ' ' || '123'.includes(e.key) || e.key === 'Escape') e.preventDefault(); return; }
-  if (e.key === 'Escape') { cancelMode(); closeInfo(); els.mood.classList.add('hidden'); }
+  if (e.key === 'Escape') { cancelMode(); closeInfo(); els.mood.classList.add('hidden'); els.bag.classList.add('hidden'); }
   else if (e.key === ' ' && !S.overlay) { g.paused = !g.paused; e.preventDefault(); }
   else if (!S.overlay && '123'.includes(e.key) && e.key) { g.paused = false; g.speed = +e.key; }
 }
@@ -441,7 +504,7 @@ function onPaint(tile) {
 
 function doDemolish(b) {
   const g = S.game;
-  if (b.type === 'keep') { toast('Хату Гетьмана зносити не можна. Тут ще люди живуть.', 'warn'); return; }
+  if (b.type === 'keep') { toast('Ставку Главнокомандуючої зносити не можна. Тут ще люди живуть.', 'warn'); return; }
   if (b.owner !== 'player') return;
   const name = BUILDINGS[b.type].name;
   if (fn(economy, 'demolish')) economy.demolish(g, b); else world.removeBuilding(g, b);
@@ -467,7 +530,7 @@ function setSelection(g, ids) { g.selection = ids; g.ui.mode = ids.length ? 'com
 
 function onTap(tile, sx, sy) {
   const g = S.game; if (!g || g.over || S.overlay) return;
-  els.mood.classList.add('hidden');
+  els.mood.classList.add('hidden'); els.bag.classList.add('hidden');
   if (g.ui.mode === 'build' && g.ui.buildType) return tapBuild(tile);
   if (S.demolish) return tapDemolish(tile);
   const enemyU = unitAt(g, tile.fx, tile.fy, u => u.owner !== 'player');
@@ -627,7 +690,7 @@ export function update(game) {
 function tick(g) {
   if (els.hud.classList.contains('hidden')) return;
   // ресурси
-  for (const c of chipEls) { const v = Math.floor(g.stock[c.r] || 0); if (v !== c.v) { c.v = v; c.e.textContent = v; } }
+  for (const c of chipEls) { const v = Math.floor(c.r === 'food' ? (g.stock.bread || 0) + (g.stock.potato || 0) + (g.stock.salo || 0) : (g.stock[c.r] || 0)); if (v !== c.v) { c.v = v; c.e.textContent = v; } }
   // настрій
   const pop = g.pop.popularity ?? 60, pr = Math.round(pop);
   const face = pop < 25 ? '😡' : pop < 45 ? '😠' : pop < 60 ? '😐' : pop < 80 ? '🙂' : '😄';
@@ -636,7 +699,7 @@ function tick(g) {
   setHTML(els.chipPeas, `<i>🧑‍🌾</i><b>${g.pop.peasants}/${g.pop.housing}</b>${idle ? `<small title="Безробітні">💤${idle}</small>` : ''}`, 'peas');
   // хвилі
   const w = fn(ai, 'nextWaveInfo')?.(g);
-  const wave = w ? `<span class="${w.inSec < 30 ? 'warn' : ''}"><i>⚔️</i><b>${TX.fmtTime(w.inSec)}</b> <small>${w.factionName || ''}${w.count ? ' ×' + w.count : ''}</small></span>` : '<i>☮️</i><small>тихо</small>';
+  const wave = w ? `<span class="${w.inSec < 30 ? 'warn' : ''}"><i>⚔️</i><b>${TX.fmtTime(w.inSec)}</b> <small class="wn">${w.factionName || ''}${w.count ? ' ×' + w.count : ''}</small></span>` : '<i>☮️</i><small>тихо</small>';
   setHTML(els.chipWave, wave, 'wave');
   // швидкість
   els.speed.querySelectorAll('.sp').forEach(b => { const v = +b.dataset.v; b.classList.toggle('on', v === 0 ? g.paused : (!g.paused && g.speed === v)); });
