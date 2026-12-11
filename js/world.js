@@ -13,6 +13,14 @@ export const RUIN_KINDS = {
   pole: { w: 1, h: 1, name: 'Стовп без дротів' },
   monument: { w: 1, h: 1, name: 'Пам’ятник' },
   billboard: { w: 2, h: 1, name: 'Білборд «Ми вже працюємо!»' },
+  // Впізнавані пам'ятки (руїни). Ставляться через opts.landmarks у місії.
+  rodina: { w: 3, h: 3, name: 'Батьківщина-Мати (з щитом, без меча)', landmark: true },
+  tvtower: { w: 2, h: 2, name: 'Телевежа без телебачення', landmark: true },
+  derzhprom: { w: 6, h: 4, name: 'Держпром', landmark: true },
+  opera: { w: 5, h: 4, name: 'Оперний театр', landmark: true },
+  potemkin: { w: 3, h: 6, name: 'Потьомкінські сходи', landmark: true },
+  korolev: { w: 3, h: 3, name: 'Музей космонавтики ім. Корольова', landmark: true },
+  stadium: { w: 6, h: 5, name: 'Стадіон (без матчів з 2030-го)', landmark: true },
 };
 export const TERRAIN_KEY = { forest: T.FOREST, rock: T.ROCK, water: T.WATER, waste: T.WASTE, fertile: T.FERTILE, grass: T.GRASS };
 
@@ -139,6 +147,23 @@ export function generate(game, opts = {}) {
   for (let k = 0; k < Math.round(ruinD * 40); k++) {
     const r = rand(), kind = r < 0.45 ? 'pole' : r < 0.75 ? 'car' : 'kiosk';
     placeRuin(kind, 2 + ((rand() * (w - 4)) | 0), 2 + ((rand() * (h - 4)) | 0));
+  }
+  // впізнавані пам'ятки на відстані 9–18 клітинок від хутора
+  for (const kind of (opts.landmarks || [])) {
+    const k = RUIN_KINDS[kind];
+    if (!k) continue;
+    for (let tries = 0; tries < 200; tries++) {
+      const a = rand() * Math.PI * 2, r = 9 + rand() * 9;
+      const x = Math.round(cx + Math.cos(a) * r - k.w / 2), y = Math.round(cy + Math.sin(a) * r - k.h / 2);
+      // не ставимо на воду і поверх інших руїн; ліс/скелі розчищаємо
+      let ok = x > 1 && y > 1 && x + k.w < w - 1 && y + k.h < h - 1;
+      for (let dy = -1; ok && dy <= k.h; dy++) for (let dx = -1; ok && dx <= k.w; dx++) {
+        const t = terrain[(y + dy) * w + x + dx];
+        if (t === T.WATER || t === T.RUIN) ok = false;
+      }
+      if (!ok) continue;
+      if (placeRuin(kind, x, y)) break;
+    }
   }
   if (opts.plaza && opts.plaza.monument !== false) {
     const mx = cx, my = cy - (opts.plaza.r || 5) + 1, i = my * w + mx;
