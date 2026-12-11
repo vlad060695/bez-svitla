@@ -473,9 +473,9 @@ export const MISSIONS = [
                map: { w: 110, h: 80, forest: 0.4, rock: 0.4, water: 0.35, waste: 0.5, fertile: 0.3, ruins: 0.4 } },
     setup(g) {
       setupOffense(g, [
-        { fx: 0.8, fy: 0.25, faction: 'orda', name: 'Штаб Орди', tag: 'sw', wall: 'palisade', towers: 3, barracks: 2, keepHpMul: 4,
+        { fx: 0.8, fy: 0.25, faction: 'orda', name: 'Штаб Орди', tag: 'sw', wall: 'palisade', towers: 2, barracks: 2, keepHpMul: 3,
           fallMsg: 'Парад скасовано остаточно — навіть «за три дні».',
-          guards: { orda_grunt: 10, orda_brute: 3 }, guardR: 9 },
+          guards: { orda_grunt: 6, orda_brute: 2 }, guardR: 8 },
       ], { first: 300, every: 170, faction: 'orda', units: { orda_grunt: 4 }, grow: 0.5, cap: 12 },
       { vylonosets: 6, luchnyk: 4, kozak: 2 },
       [W(520, 'raiders', { raider: 3 }, 's')]);
@@ -504,9 +504,9 @@ export const MISSIONS = [
                map: { w: 110, h: 80, forest: 0.4, rock: 0.45, water: 0.2, waste: 0.15, fertile: 0.35, ruins: 0.5 } },
     setup(g) {
       setupOffense(g, [
-        { fx: 0.18, fy: 0.55, faction: 'eu', name: 'Комісія', tag: 'br', wall: 'wall', towers: 4, barracks: 2, keepHpMul: 4,
+        { fx: 0.18, fy: 0.55, faction: 'eu', name: 'Комісія', tag: 'br', wall: 'wall', towers: 3, barracks: 2, keepHpMul: 2,
           fallMsg: 'Печатку розбито, формуляри розвіяв вітер. Комісія просить розглянути її капітуляцію протягом 6 місяців.',
-          guards: { eu_knight: 8, eu_clerk: 6 }, guardR: 10 },
+          guards: { eu_knight: 5, eu_clerk: 4 }, guardR: 8 },
       ], { first: 330, every: 190, faction: 'eu', units: { eu_knight: 2, eu_clerk: 2 }, grow: 0.5, cap: 12 },
       { vylonosets: 6, luchnyk: 5, kozak: 4 },
       [W(480, 'raiders', { raider: 3, raider_archer: 2 }, 's')]);
@@ -534,9 +534,9 @@ export const MISSIONS = [
                map: { w: 110, h: 80, forest: 0.2, rock: 0.3, water: 0.1, waste: 0.5, fertile: 0.3, ruins: 0.25 } },
     setup(g) {
       setupOffense(g, [
-        { fx: 0.7, fy: 0.84, faction: 'raiders', name: 'Кубло мародерів', tag: 'sp', wall: 'palisade', towers: 3, barracks: 2, keepHpMul: 3,
+        { fx: 0.7, fy: 0.84, faction: 'raiders', name: 'Кубло мародерів', tag: 'sp', wall: 'palisade', towers: 2, barracks: 2, keepHpMul: 2,
           fallMsg: 'Кубло розкидано. Усе награбоване — повернути законним власникам, акт підписаний усно.',
-          guards: { raider: 10, raider_archer: 6 }, guardR: 10 },
+          guards: { raider: 6, raider_archer: 4 }, guardR: 8 },
       ], { first: 240, every: 130, faction: 'raiders', units: { raider: 3, raider_archer: 1 }, grow: 0.5, cap: 14 },
       { vylonosets: 4, luchnyk: 6, kozak: 4 },
       [W(520, 'orda', { orda_grunt: 6, orda_brute: 1 }, 'ne')]);
@@ -565,12 +565,12 @@ export const MISSIONS = [
                map: { w: 110, h: 80, forest: 0.35, rock: 0.4, water: 0.2, waste: 0.3, fertile: 0.35, ruins: 0.4 } },
     setup(g) {
       setupOffense(g, [
-        { fx: 0.82, fy: 0.2, faction: 'orda', name: 'Штаб Орди', tag: 'fin_o', wall: 'palisade', towers: 2, barracks: 1, keepHpMul: 2.5,
-          fallMsg: 'Парад скасовано. Навічно.', guards: { orda_grunt: 7, orda_brute: 2 }, guardR: 9 },
-        { fx: 0.17, fy: 0.6, faction: 'eu', name: 'Комісія', tag: 'fin_e', wall: 'wall', towers: 3, barracks: 1, keepHpMul: 3,
-          fallMsg: 'Печатку розбито, формуляри — на вітер.', guards: { eu_knight: 5, eu_clerk: 4 }, guardR: 9 },
-        { fx: 0.62, fy: 0.85, faction: 'raiders', name: 'Кубло мародерів', tag: 'fin_r', wall: 'palisade', towers: 2, barracks: 1, keepHpMul: 2.5,
-          fallMsg: 'Кубло розкидано.', guards: { raider: 7, raider_archer: 4 }, guardR: 9 },
+        { fx: 0.82, fy: 0.2, faction: 'orda', name: 'Штаб Орди', tag: 'fin_o', wall: 'palisade', towers: 2, barracks: 1, keepHpMul: 2,
+          fallMsg: 'Парад скасовано. Навічно.', guards: { orda_grunt: 5, orda_brute: 1 }, guardR: 9 },
+        { fx: 0.17, fy: 0.6, faction: 'eu', name: 'Комісія', tag: 'fin_e', wall: 'wall', towers: 3, barracks: 1, keepHpMul: 2,
+          fallMsg: 'Печатку розбито, формуляри — на вітер.', guards: { eu_knight: 4, eu_clerk: 3 }, guardR: 8 },
+        { fx: 0.62, fy: 0.85, faction: 'raiders', name: 'Кубло мародерів', tag: 'fin_r', wall: 'palisade', towers: 2, barracks: 1, keepHpMul: 2,
+          fallMsg: 'Кубло розкидано.', guards: { raider: 5, raider_archer: 3 }, guardR: 9 },
       ], { first: 360, every: 200, units: { orda_grunt: 2 },
            byFaction: { orda: { orda_grunt: 3 }, eu: { eu_knight: 1, eu_clerk: 2 }, raiders: { raider: 2, raider_archer: 1 } },
            grow: 0.3, cap: 14 },

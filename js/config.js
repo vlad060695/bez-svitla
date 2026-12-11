@@ -158,3 +158,16 @@ export const FACTIONS = {
 // ================= UI =================
 export const PLAYER_COLOR = '#f2c230'; // жовто-синій
 export const PLAYER_COLOR2 = '#2a5db0';
+
+// ================= DIFFICULTY =================
+// 'easy' — для спокійної гри (ворог б'є слабше, наші — сильніше), 'normal' — як задумано.
+const DIFF_KEY = 'bez_svitla_diff';
+export const DIFFS = {
+  easy:   { name: 'Легко',      toPlayer: 0.6, toEnemy: 1.35 },
+  normal: { name: 'Нормально',  toPlayer: 1,   toEnemy: 1 },
+};
+export function getDifficulty() {
+  try { const v = localStorage.getItem(DIFF_KEY); if (v && DIFFS[v]) return v; } catch (e) {}
+  return 'easy';
+}
+export function setDifficulty(v) { try { localStorage.setItem(DIFF_KEY, v); } catch (e) {} }

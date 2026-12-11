@@ -25,6 +25,14 @@ export function newGame(opts = {}) {
   placeBuilding(game, 'store', cx - 5, cy - 1, 'player', true);
   placeBuilding(game, 'granary', cx + 3, cy - 2, 'player', true);
   game.keepId = keep.id;
+  // якщо селян на старті більше, ніж місць у Ставці (12), — даємо безкоштовні хати
+  const startP = opts.peasants ?? 8;
+  for (let n = Math.ceil(Math.max(0, startP - 12) / 8), r = 4; n > 0 && r < 12; r++) {
+    for (let a = 0; a < 16 && n > 0; a++) {
+      const hx = Math.round(cx + Math.cos(a / 16 * 6.283) * r) - 1, hy = Math.round(cy + Math.sin(a / 16 * 6.283) * r) - 1;
+      if (placeBuilding(game, 'hata', hx, hy, 'player', true)) n--;
+    }
+  }
   const startPeasants = opts.peasants ?? 8;
   for (let i = 0; i < startPeasants; i++) {
     const u = spawnUnit(game, 'peasant', cx + 3 + (i % 3) - 1, cy + 3 + ((i / 3) | 0), 'player');

@@ -1,5 +1,5 @@
 // Бій: військо гравця, найм, накази, вежі, поведінка ворожих юнітів, шкода.
-import { UNITS, BUILDINGS, RESOURCES } from './config.js';
+import { UNITS, BUILDINGS, RESOURCES, DIFFS, getDifficulty } from './config.js';
 import * as unitcore from './unitcore.js';
 import { getBuilding, removeBuilding, adjacentTile, isPassable, findNearest } from './world.js';
 
@@ -29,9 +29,14 @@ function logThrottled(game, key, text, kind, every) {
   game.log(text, kind);
 }
 
+function diffMul(target) {
+  const d = DIFFS[getDifficulty()] || DIFFS.normal;
+  return target.owner === 'player' ? d.toPlayer : d.toEnemy;
+}
+
 export function damageUnit(game, u, dmg, attacker) {
   if (!u || u.dead) return;
-  u.hp -= dmg;
+  u.hp -= dmg * diffMul(u);
   u.data.hitT = game.t;
   if (u.hp <= 0) { killUnit(game, u, attacker); return; }
   // відповісти тому, хто б'є
@@ -74,7 +79,7 @@ function killUnit(game, u, attacker) {
 
 export function damageBuilding(game, b, dmg, attacker) {
   if (!b || b.dead) return;
-  b.hp -= dmg;
+  b.hp -= dmg * diffMul(b);
   b.data.hitT = game.t;
   if (b.hp > 0) return;
   b.hp = 0;

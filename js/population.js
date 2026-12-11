@@ -85,7 +85,7 @@ export function getMoodBreakdown(game) {
   out.push({ label: 'Податки', value: taxDef(tl).mood });
   const s = suppliedTaverns(game);
   if (s) out.push({ label: 'Шинок', value: Math.min(4, 2 * s) });
-  if (p.peasants + p.soldiers > p.housing) out.push({ label: 'Тіснява', value: -3 });
+  if (p.peasants > p.housing) out.push({ label: 'Тіснява', value: -3 });
   if (p.lastRaid !== undefined && game.t - p.lastRaid < 120) out.push({ label: 'Недавній набіг', value: -4 });
   return out;
 }
@@ -176,7 +176,7 @@ export function update(game, dt) {
 
   // прихід
   const people = p.peasants + p.soldiers;
-  if (p.popularity >= 50 && people < p.housing) {
+  if (p.popularity >= 50 && p.peasants < p.housing) {
     p.spawnT += dt;
     if (p.spawnT >= p.nextSpawn) {
       p.spawnT = 0; p.nextSpawn = rnd(5, 8);

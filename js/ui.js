@@ -1,3 +1,4 @@
+import { DIFFS, getDifficulty, setDifficulty } from './config.js';
 // HUD, меню, панелі, наказі військові. Усе в DOM усередині #ui; тексти українською.
 import { BUILDINGS, BUILD_CATEGORIES, RESOURCES, STORAGE_OF, UNITS, TAX_LEVELS, RATIONS } from './config.js';
 import * as world from './world.js';
@@ -237,6 +238,7 @@ function showMenu() {
       <button class="btn big sec" data-act="free">🌾 ${TX.MENU_BUTTONS.free}</button>
       <div class="row2"><button class="btn sec" data-act="prologue">📜 Передісторія</button>
       <button class="btn sec" data-act="help">❓ ${TX.MENU_BUTTONS.help}</button></div>
+      <button class="btn sec" data-act="diff">⚖️ Складність: ${DIFFS[getDifficulty()].name}</button>
     </div>
     <div class="tip">💡 ${TX.pick(TX.TIPS)}</div>
   </div>`, 'menuwrap');
@@ -370,6 +372,7 @@ function onClick(e) {
   switch (a) {
     case 'campaign': return openCampaign();
     case 'prologue': return playPrologue();
+    case 'diff': { setDifficulty(getDifficulty() === 'easy' ? 'normal' : 'easy'); return showMenu(); }
     case 'bag': els.mood.classList.add('hidden'); els.bag.classList.toggle('hidden'); return;
     case 'menu': return showMenu();
     case 'help': return showHelp();

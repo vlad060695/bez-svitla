@@ -97,13 +97,16 @@ function forgeGlow(c, x, y, w, h, g, id) {
   }
   c.globalAlpha = 1;
 }
+let flagCols = null; // [верх, низ] для ворожих прапорів
 function flag(c, x, y, h, g, id, w = 16, hh = 10) {
+  const c1 = flagCols ? flagCols[0] : PLAYER_COLOR2, c2 = flagCols ? flagCols[1] : PLAYER_COLOR;
   rect(c, x, y - h, 2, h, '#4a3a2a'); rect(c, x - .5, y - h - 2, 3, 3, '#d4b04c');
   for (let i = 0; i < w; i += 2) {
     const off = Math.round(Math.sin(g.t * 4.2 + id + i * 0.38) * (0.4 + i / w * 1.6));
-    rect(c, x + 2 + i, y - h + off + 1, 2, hh / 2, PLAYER_COLOR2); rect(c, x + 2 + i, y - h + off + 1 + hh / 2, 2, hh / 2, PLAYER_COLOR);
+    rect(c, x + 2 + i, y - h + off + 1, 2, hh / 2, c1); rect(c, x + 2 + i, y - h + off + 1 + hh / 2, 2, hh / 2, c2);
   }
 }
+const ENEMY_FLAGS = { orda: ['#6b5a3a', '#3a2f22'], eu: ['#2b4fa8', '#f2d230'], raiders: ['#a83b2b', '#1e1a18'] };
 function pennant(c, x, y, g, id, col = PLAYER_COLOR2) {
   for (let i = 0; i < 8; i += 2) { const off = Math.round(Math.sin(g.t * 5 + id + i * 0.5) * (0.3 + i * 0.25)); poly(c, [x + 1 + i, y + off, x + 3 + i, y + off, x + 3 + i, y + 5 - i * .5 + off, x + 1 + i, y + 5 - i * .6 + off], i % 4 ? PLAYER_COLOR : col); }
 }
@@ -505,7 +508,16 @@ export function drawBuilding(c, b, ts, g) {
         buildFx(c, b, x, y, w, h, up, p, g);
       } else {
         blit(c, e, x, y);
-        const d = DYN[t]; if (d) d(c, b, x, y, w, h, g, active);
+        const d = DYN[t];
+        if (d) {
+          if (b.owner !== 'player') {
+            let f = b.data && b.data.faction;
+            if (!f) { let bd = 1e9; for (const o of g.buildings) if (o.owner !== 'player' && o.type === 'keep' && o.data && o.data.faction) { const dd = Math.abs(o.x - b.x) + Math.abs(o.y - b.y); if (dd < bd) { bd = dd; f = o.data.faction; } } }
+            flagCols = ENEMY_FLAGS[f] || ENEMY_FLAGS.orda;
+          }
+          d(c, b, x, y, w, h, g, active);
+          flagCols = null;
+        }
       }
     }
   }
