@@ -39,7 +39,7 @@ export function save(game, slot = SAVE_KEY) {
   const m = game.map;
   const data = {
     ...game,
-    map: { w: m.w, h: m.h, terrain: Array.from(m.terrain), wood: Array.from(m.wood), occ: Array.from(m.occ) },
+    map: { w: m.w, h: m.h, terrain: Array.from(m.terrain), wood: Array.from(m.wood), occ: Array.from(m.occ), ruins: m.ruins || [] },
     _bIndex: undefined, _uIndex: undefined, log: undefined, fx: [],
   };
   try { localStorage.setItem(slot, JSON.stringify(data)); return true; } catch (e) { return false; }
@@ -57,7 +57,7 @@ export function load(slot = SAVE_KEY) {
   const game = newGame({ peasants: 0 });
   Object.assign(game, d, {
     map: { w: d.map.w, h: d.map.h, terrain: Uint8Array.from(d.map.terrain),
-           wood: Uint16Array.from(d.map.wood), occ: Int32Array.from(d.map.occ), dirty: true },
+           wood: Uint16Array.from(d.map.wood), occ: Int32Array.from(d.map.occ), ruins: d.map.ruins || [], dirty: true },
     log: game.log, fx: [], _bIndex: null, _uIndex: null,
   });
   return game;

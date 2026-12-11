@@ -47,6 +47,8 @@ const TERRAIN_COLORS = {
   [T.WATER]: ['#3d6e8f', '#3a6a8a', '#41739a'],
   [T.WASTE]: ['#8b7d62', '#857759', '#91836a'],
   [T.FERTILE]: ['#5b4a32', '#614f36', '#57462f'],
+  [T.RUIN]: ['#7d756a', '#776f64', '#827a6f'],
+  [T.PAVED]: ['#8d877c', '#948e83', '#878176'],
 };
 
 function hash(x, y) { let h = x * 374761393 + y * 668265263; h = (h ^ (h >> 13)) * 1274126177; return ((h ^ (h >> 16)) >>> 0) / 4294967296; }
@@ -78,6 +80,14 @@ function buildTerrain(game) {
     } else if (t === T.FERTILE) {
       c.strokeStyle = 'rgba(0,0,0,0.18)';
       for (let k = 6; k < TILE; k += 8) { c.beginPath(); c.moveTo(px + 2, py + k); c.lineTo(px + TILE - 2, py + k); c.stroke(); }
+    } else if (t === T.PAVED) {
+      c.strokeStyle = 'rgba(40,35,30,0.25)'; c.lineWidth = 1;
+      for (let k = 0; k < TILE; k += 8) { c.beginPath(); c.moveTo(px, py + k + 0.5); c.lineTo(px + TILE, py + k + 0.5); c.stroke(); }
+      for (let k = 0; k < 4; k++) { const ox = ((k % 2) * 8 + 4); for (let q = ox; q < TILE; q += 16) { c.beginPath(); c.moveTo(px + q + 0.5, py + k * 8); c.lineTo(px + q + 0.5, py + k * 8 + 8); c.stroke(); } }
+      if (r < 0.15) { c.fillStyle = 'rgba(60,90,40,0.5)'; c.fillRect(px + r * 100 % 24, py + 12, 6, 3); } // трава крізь бруківку
+    } else if (t === T.RUIN) {
+      c.fillStyle = 'rgba(50,45,40,0.35)';
+      for (let k = 0; k < 5; k++) c.fillRect(px + hash(x + k, y * 3) * 26, py + hash(x * 3, y + k) * 26, 4 + k, 3);
     } else if (t === T.WASTE) {
       c.fillStyle = 'rgba(60,50,40,0.35)';
       if (r < 0.25) c.fillRect(px + 8, py + 10, 14, 6); // уламки
@@ -112,6 +122,13 @@ export function draw(game) {
   const x0 = Math.max(0, tl.x - 1), y0 = Math.max(0, tl.y - 1);
   const x1 = Math.min(game.map.w - 1, br.x + 1), y1 = Math.min(game.map.h - 1, br.y + 1);
   const visible = o => o.x + (o.w || 1) >= x0 && o.x <= x1 + 1 && o.y + (o.h || 1) >= y0 && o.y <= y1 + 1;
+
+  // руїни міста
+  for (const r of (game.map.ruins || [])) {
+    if (!visible(r)) continue;
+    if (typeof sprites.drawRuin === 'function') sprites.drawRuin(ctx, r, TILE, game);
+    else { ctx.fillStyle = '#5c5750'; ctx.fillRect(r.x * TILE + 2, r.y * TILE + 2, r.w * TILE - 4, r.h * TILE - 4); }
+  }
 
   // будівлі (поля й стіни — спершу, щоб інші були зверху)
   const bs = game.buildings.filter(visible).sort((a, b) => (a.y + a.h) - (b.y + b.h));

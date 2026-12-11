@@ -54,7 +54,7 @@ export function findPath(game, sx, sy, tx, ty, owner, maxIter = 6000, opts = {})
     if (pass(x, y)) return 0;
     if (!opts.through) return -1;
     const i = y * w + x;
-    if (terrain[i] === 3 /*WATER*/ || !occ[i]) return -1;
+    if (terrain[i] === 3 /*WATER*/ || terrain[i] === 6 /*RUIN*/ || !occ[i]) return -1;
     return 12; // пробивати стіну дорого
   };
   const heap = new Heap();

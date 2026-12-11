@@ -1,7 +1,19 @@
 // Карта, генерація місцевості, розміщення будівель.
 import { BUILDINGS, STORAGE_OF } from './config.js';
 
-export const T = { GRASS: 0, FOREST: 1, ROCK: 2, WATER: 3, WASTE: 4, FERTILE: 5 };
+export const T = { GRASS: 0, FOREST: 1, ROCK: 2, WATER: 3, WASTE: 4, FERTILE: 5, RUIN: 6, PAVED: 7 };
+
+// Руїни міста: kind → розмір. Тайли під руїною мають T.RUIN (непрохідні, не будуються).
+export const RUIN_KINDS = {
+  panelka: { w: 4, h: 2, name: 'Зруйнована хрущовка' },
+  panelka_v: { w: 2, h: 4, name: 'Зруйнована хрущовка' },
+  zhk: { w: 3, h: 3, name: 'Недобудований ЖК «Щасливе майбутнє»' },
+  kiosk: { w: 1, h: 1, name: 'МАФ «Пиво-Води-Шаурма»' },
+  car: { w: 1, h: 1, name: 'Іржаві «Жигулі»' },
+  pole: { w: 1, h: 1, name: 'Стовп без дротів' },
+  monument: { w: 1, h: 1, name: 'Пам’ятник' },
+  billboard: { w: 2, h: 1, name: 'Білборд «Ми вже працюємо!»' },
+};
 export const TERRAIN_KEY = { forest: T.FOREST, rock: T.ROCK, water: T.WATER, waste: T.WASTE, fertile: T.FERTILE, grass: T.GRASS };
 
 // ---------- випадковість з сідом ----------
@@ -67,7 +79,73 @@ export function generate(game, opts = {}) {
   // краї карти прохідні (звідти приходять вороги)
   for (let x = 0; x < w; x++) for (const y of [0, h - 1]) if (terrain[y * w + x] === T.WATER) terrain[y * w + x] = T.GRASS;
   for (let y = 0; y < h; y++) for (const x of [0, w - 1]) if (terrain[y * w + x] === T.WATER) terrain[y * w + x] = T.GRASS;
-  game.map = { w, h, terrain, wood, occ, dirty: true };
+
+  // --- річка (напр. Тетерів у Житомирі) з бродами ---
+  if (opts.river) {
+    const horiz = opts.river === 'h';
+    let pos = horiz ? Math.floor(h * 0.18) : Math.floor(w * 0.8);
+    const len = horiz ? w : h;
+    for (let k = 0; k < len; k++) {
+      pos += Math.round((rand() - 0.5) * 1.6);
+      pos = Math.max(3, Math.min((horiz ? h : w) - 4, pos));
+      const ford = k % 17 === 8 || k % 17 === 9;
+      for (let o = 0; o < 3; o++) {
+        const x = horiz ? k : pos + o, y = horiz ? pos + o : k;
+        if (Math.hypot(x - cx, y - cy) < 9) continue;
+        const i = y * w + x;
+        terrain[i] = ford ? T.GRASS : T.WATER; wood[i] = 0;
+      }
+    }
+  }
+  // --- площа з бруківкою навколо хутора ---
+  const ruins = [];
+  if (opts.plaza) {
+    const r = opts.plaza.r || 5;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+      if (Math.hypot(x - cx, y - cy) <= r + (rand() * 0.8)) { terrain[y * w + x] = T.PAVED; wood[y * w + x] = 0; }
+  }
+  // --- руїни радянських панельок, ЖК, кіоски ---
+  const ruinD = opts.ruins ?? 0.4;
+  const placeRuin = (kind, x, y) => {
+    const k = RUIN_KINDS[kind];
+    for (let dy = 0; dy < k.h; dy++) for (let dx = 0; dx < k.w; dx++) {
+      const tx = x + dx, ty = y + dy;
+      if (tx < 1 || ty < 1 || tx >= w - 1 || ty >= h - 1) return false;
+      const t = terrain[ty * w + tx];
+      if (t === T.WATER || t === T.RUIN) return false;
+      if (Math.hypot(tx - cx, ty - cy) < 7) return false;
+    }
+    for (let dy = 0; dy < k.h; dy++) for (let dx = 0; dx < k.w; dx++) {
+      const i = (y + dy) * w + x + dx; terrain[i] = T.RUIN; wood[i] = 0;
+    }
+    ruins.push({ kind, x, y, w: k.w, h: k.h, seed: (rand() * 1e6) | 0 });
+    return true;
+  };
+  // мікрорайони: кілька кварталів панельок у пустці
+  const blocks = Math.round(ruinD * 7);
+  for (let b = 0; b < blocks; b++) {
+    let bx = 0, by = 0, tries = 0;
+    do { bx = 4 + ((rand() * (w - 12)) | 0); by = 4 + ((rand() * (h - 12)) | 0); tries++; }
+    while (tries < 40 && (Math.hypot(bx - cx, by - cy) < 14 || nX[by * w + bx] < 0.45));
+    const n = 2 + ((rand() * 4) | 0);
+    for (let k = 0; k < n; k++) {
+      const r = rand();
+      const kind = r < 0.4 ? 'panelka' : r < 0.7 ? 'panelka_v' : r < 0.85 ? 'zhk' : 'billboard';
+      placeRuin(kind, bx + ((rand() * 10) | 0) - 3, by + ((rand() * 8) | 0) - 2);
+    }
+    for (let k = 0; k < 3; k++) placeRuin(rand() < 0.5 ? 'car' : 'kiosk', bx + ((rand() * 12) | 0) - 4, by + ((rand() * 10) | 0) - 3);
+  }
+  // поодинокі стовпи, кіоски, машини
+  for (let k = 0; k < Math.round(ruinD * 40); k++) {
+    const r = rand(), kind = r < 0.45 ? 'pole' : r < 0.75 ? 'car' : 'kiosk';
+    placeRuin(kind, 2 + ((rand() * (w - 4)) | 0), 2 + ((rand() * (h - 4)) | 0));
+  }
+  if (opts.plaza && opts.plaza.monument !== false) {
+    const mx = cx, my = cy - (opts.plaza.r || 5) + 1, i = my * w + mx;
+    terrain[i] = T.RUIN;
+    ruins.push({ kind: 'monument', x: mx, y: my, w: 1, h: 1, seed: 1, name: opts.plaza.monument || null });
+  }
+  game.map = { w, h, terrain, wood, occ, ruins, dirty: true };
 }
 
 export function inBounds(game, x, y) { return x >= 0 && y >= 0 && x < game.map.w && y < game.map.h; }
@@ -91,7 +169,8 @@ function reindex(game) {
 export function isPassable(game, x, y, owner) {
   if (!inBounds(game, x, y)) return false;
   const i = y * game.map.w + x;
-  if (game.map.terrain[i] === T.WATER) return false;
+  const tt = game.map.terrain[i];
+  if (tt === T.WATER || tt === T.RUIN) return false;
   const id = game.map.occ[i];
   if (!id) return true;
   const b = getBuilding(game, id);
@@ -113,7 +192,7 @@ export function canPlace(game, type, x, y) {
     const i = ty * game.map.w + tx;
     const t = game.map.terrain[i];
     if (game.map.occ[i]) return false;
-    if (t === T.WATER) return false;
+    if (t === T.WATER || t === T.RUIN) return false;
     if (def.needsTerrain) {
       if (t === (TERRAIN_KEY[def.needsTerrain])) needOk = true;
     } else if (t === T.ROCK || t === T.FOREST) return false;
